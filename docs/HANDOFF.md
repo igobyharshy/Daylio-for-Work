@@ -202,6 +202,19 @@ Phone layout below 720 px (bottom nav, mini player, focus timer, bottom sheets) 
 - **Spell check**: `<html spellcheck="true" autocapitalize="sentences">` in index.html.
 - Test: `node tools/ui-test/features.mjs`.
 
+## 4e. Desktop app, Task details page, sideways slide (28 Nov evening)
+- **Desktop app** (`desktop/`, Electron): a window around the live site, like Notion's app. Single window that remembers
+  its size, links to other sites open in the browser, offline page, right-click spelling suggestions, Ctrl+1-4 for
+  My Day / Projects / Journal / Insights, Ctrl+Z goes to the app's undo. Built by `.github/workflows/desktop.yml`
+  (only when `desktop/**` changes) onto the fixed release tag `desktop` (never "latest", so the APK link keeps working):
+  Windows `releases/download/desktop/Ontrack-Setup.exe`, Mac `…/Ontrack.dmg`, Linux `…/Ontrack.AppImage`.
+  Not code-signed: Windows shows "protected your PC → More info → Run anyway"; Mac needs right-click → Open once.
+  Local check: `cd desktop && npm i && ONTRACK_DEV_URL=http://localhost:4173/my-day ONTRACK_SHOT=/tmp/d.png xvfb-run -a ./node_modules/.bin/electron . --no-sandbox`.
+- **View options (phone)**: "Add or edit statuses" sits under Groups. "Task details" is one row that opens its own
+  page (back arrow): Shown (drag handle left, eye right, drag to reorder) and Hidden, with Hide all / Show all.
+- **Sideways drag on a phone row** slides its details line (`useDetailScroll` in tasks.tsx) instead of
+  swipe-to-finish / swipe-to-tomorrow (removed at Harshy's request; finish = the circle, tomorrow = the ⋮ menu).
+
 ## 5. How to work on a change (the routine)
 1. **Get the code.** If the repo isn't in the session, attach `igobyharshy/Daylio-for-Work` with push access, clone it, then run `npm ci`.
 2. **Make the change.** Keep to M3 tokens in `tokens.css`, and to existing components and patterns. Don't add new screens or flows beyond what Harshy asks for without checking with him.

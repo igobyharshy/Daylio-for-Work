@@ -12,6 +12,7 @@ import { useMiniTimer } from './mini';
 import { SampleBanner } from './common';
 import { TimelineView } from './timeline';
 import { useIsMobile } from '../lib/native';
+import { useDragSort } from './dnd';
 import { GettingStarted } from './onboarding';
 
 export function MyDayPage() {
@@ -99,6 +100,12 @@ function ViewOptions({ anchor, onClose, showRows, phoneView }: { anchor: HTMLEle
   const used = new Set(myDayTasks(st.tasks, st.projects).map(t => t.status));
   const set = (name: string, on: boolean) =>
     st.updateSettings({ taskStatuses: st.settings.taskStatuses.map(s => (s.name === name ? { ...s, myDay: on ? 'show' : 'hide' } : s)) });
+  const [page, setPage] = useState<'main' | 'details'>('main');
+  if (page === 'details') return (
+    <Popover anchor={anchor} onClose={onClose} placement="below-end">
+      <div className="menu view-opts" style={{ width: 320, padding: '4px 0 8px' }}><TaskDetailsPage onBack={() => setPage('main')} /></div>
+    </Popover>
+  );
   return (
     <Popover anchor={anchor} onClose={onClose} placement="below-end">
       <div className="menu view-opts" style={{ width: 320, padding: '12px 0 8px' }}>
@@ -129,10 +136,13 @@ function ViewOptions({ anchor, onClose, showRows, phoneView }: { anchor: HTMLEle
             </label>
           );
         })}
+        <div className="row" style={{ padding: '2px 8px 0' }}>
+          <Btn kind="text" icon="edit" onClick={() => { onClose(); nav('/settings/statuses'); }}>Add or edit statuses</Btn>
+        </div>
         </>}
         {showRows && <>
           <div className="divider" style={{ margin: '8px 0' }} />
-          {phoneView ? <RowFieldsEditor /> : <>
+          {phoneView ? <TaskDetailsButton onOpen={() => setPage('details')} /> : <>
           <span className="t-ts" style={{ padding: '0 16px' }}>Task details</span>
           <span className="t-bs c-muted" style={{ padding: '2px 16px 8px' }}>Project, dates, due and estimate on each row.</span>
           <div style={{ padding: '0 16px 4px' }}>
@@ -140,10 +150,6 @@ function ViewOptions({ anchor, onClose, showRows, phoneView }: { anchor: HTMLEle
           </div>
           </>}
         </>}
-        <div className="divider" style={{ margin: '8px 0 4px' }} />
-        <div className={cx('row')} style={{ padding: '0 8px' }}>
-          <Btn kind="text" icon="edit" onClick={() => { onClose(); nav('/settings/statuses'); }}>Add or edit statuses</Btn>
-        </div>
       </div>
     </Popover>
   );
@@ -196,31 +202,66 @@ const FIELD_INFO: Record<RowField, { label: string; icon: IconName }> = {
   estimate: { label: 'Estimate', icon: 'hourglass' }, steps: { label: 'Steps', icon: 'checklist' }, planned: { label: 'Planned time', icon: 'schedule' },
   status: { label: 'Status', icon: 'flag' }, repeat: { label: 'Repeat', icon: 'repeat' }, remind: { label: 'Reminder', icon: 'bell' },
 };
-/** phones: pick which details sit on the line under each task title, and their order (eye = show / hide) */
-function RowFieldsEditor() {
+/** View options (phones): one row that opens the Task details page */
+function TaskDetailsButton({ onOpen }: { onOpen: () => void }) {
+  const st = useStore();
+  const shown = rowFields(st.settings).filter(f => f.on).map(f => FIELD_INFO[f.id].label);
+  return (
+    <button className="menu-item state td-btn" onClick={onOpen}>
+      <Icon name="tune" />
+      <span className="col grow" style={{ minWidth: 0, textAlign: 'left' }}>
+        <span className="t-bl">Task details</span>
+        <span className="t-bs c-muted ellipsis">{shown.length ? shown.join(' · ') : 'None shown'}</span>
+      </span>
+      <Icon name="chevRight" />
+    </button>
+  );
+}
+
+/** Task details: like Notion's property visibility. Drag the handle to reorder what shows, tap the eye to show or hide. */
+function TaskDetailsPage({ onBack }: { onBack: () => void }) {
   const st = useStore();
   const list = rowFields(st.settings);
+  const shown = list.filter(f => f.on), hidden = list.filter(f => !f.on);
   const save = (next: RowFieldPref[]) => st.updateSettings({ rowFields: next });
-  const move = (i: number, d: -1 | 1) => { const n = [...list]; const [x] = n.splice(i, 1); n.splice(i + d, 0, x); save(n); };
-  return (
-    <>
-      <span className="t-ts" style={{ padding: '0 16px' }}>Show on each task</span>
-      <span className="t-bs c-muted" style={{ padding: '2px 16px 6px' }}>One quiet line under the title. Put what matters most first: the end fades out if it’s long.</span>
-      <div className="rf-list">
-        {list.map((f, i) => {
-          const info = FIELD_INFO[f.id];
-          return (
-            <div key={f.id} className={cx('rf-row', !f.on && 'off')}>
-              <IBtn icon={f.on ? 'eye' : 'eyeOff'} label={`${f.on ? 'Hide' : 'Show'} ${info.label.toLowerCase()}`} tip={false} className={cx(f.on && 'on')}
-                onClick={() => save(list.map(x => (x.id === f.id ? { ...x, on: !x.on } : x)))} />
-              <Icon name={info.icon} size={18} className="rf-ic" />
-              <span className="t-bm grow">{info.label}</span>
-              <IBtn sm icon="chevUp" label={`Move ${info.label.toLowerCase()} up`} tip={false} disabled={i === 0} onClick={() => move(i, -1)} />
-              <IBtn sm icon="chevDown" label={`Move ${info.label.toLowerCase()} down`} tip={false} disabled={i === list.length - 1} onClick={() => move(i, 1)} />
-            </div>
-          );
-        })}
+  const toggle = (id: RowField) => {
+    const f = list.find(x => x.id === id)!;
+    // showing one puts it at the end of the shown list; hiding moves it to Hidden
+    save(f.on ? [...shown.filter(x => x.id !== id), { id, on: false }, ...hidden] : [...shown, { id, on: true }, ...hidden.filter(x => x.id !== id)]);
+  };
+  const drag = useDragSort((id, _g, before) => {
+    const moving = shown.find(f => f.id === id); if (!moving) return;
+    const rest = shown.filter(f => f.id !== id);
+    const at = before ? rest.findIndex(f => f.id === before) : rest.length;
+    rest.splice(at < 0 ? rest.length : at, 0, moving);
+    save([...rest, ...hidden]);
+  });
+  const all = (on: boolean) => save(list.map(f => ({ ...f, on })));
+  const row = (f: RowFieldPref, draggable: boolean) => {
+    const info = FIELD_INFO[f.id];
+    return (
+      <div key={f.id} className={cx('rf-row', !f.on && 'off')} {...(draggable ? drag(f.id) : {})}>
+        {draggable ? <span className="rf-handle" data-drag-handle aria-label={`Drag to reorder ${info.label.toLowerCase()}`}><Icon name="drag" size={20} /></span> : <span className="rf-handle" />}
+        <Icon name={info.icon} size={18} className="rf-ic" />
+        <span className="t-bm grow">{info.label}</span>
+        <IBtn icon={f.on ? 'eye' : 'eyeOff'} label={`${f.on ? 'Hide' : 'Show'} ${info.label.toLowerCase()}`} tip={false} className={cx('rf-eye', f.on && 'on')} onClick={() => toggle(f.id)} />
       </div>
-    </>
+    );
+  };
+  return (
+    <div className="col">
+      <div className="row gap-4" style={{ padding: '0 8px 0 4px' }}>
+        <IBtn icon="back" label="Back to view options" tip={false} onClick={onBack} />
+        <span className="t-tm grow">Task details</span>
+      </div>
+      <span className="t-bs c-muted" style={{ padding: '2px 16px 8px' }}>Shown on the line under each task title, in this order. Drag a task sideways to see the rest.</span>
+      <div className="rf-sec"><span className="t-ls c-muted grow">Shown</span>{!!shown.length && <Btn kind="text" onClick={() => all(false)}>Hide all</Btn>}</div>
+      <div className="rf-list" data-drop-group="rf">{shown.map(f => row(f, true))}</div>
+      {!shown.length && <span className="t-bs c-muted" style={{ padding: '4px 16px 8px' }}>Nothing shown: tasks show only their title.</span>}
+      {!!hidden.length && <>
+        <div className="rf-sec"><span className="t-ls c-muted grow">Hidden</span><Btn kind="text" onClick={() => all(true)}>Show all</Btn></div>
+        <div className="rf-list">{hidden.map(f => row(f, false))}</div>
+      </>}
+    </div>
   );
 }

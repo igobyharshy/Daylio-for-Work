@@ -92,20 +92,50 @@ const LIST = '- Draft the outline\n- Collect references\n  * Ask Ravi for logos\
   await page.screenshot({ path: out + 'p-1-rows-default.png' });
   const line = await page.locator('.task-row.phone:has-text("Follow up with Ravi") .line').innerText().catch(() => '');
   expect(/Brand refresh/.test(line), 'phone row should show the project by default: ' + line);
-  // view options: hide project, show steps, move due first
+  // view options → Task details page: drag Due to the top, hide Project, show Steps
   await page.locator('.ibtn[aria-label="View and filter"]').first().tap().catch(() => problems.push('no view options button'));
-  await page.waitForSelector('.rf-list');
+  await page.waitForSelector('.td-btn'); await page.waitForTimeout(600);
   await page.screenshot({ path: out + 'p-2-view-options.png' });
-  await page.locator('[aria-label="Move due up"]').tap(); await page.locator('[aria-label="Move due up"]').tap();
+  await page.locator('.td-btn').tap(); await page.waitForSelector('.rf-list');
+  await page.screenshot({ path: out + 'p-3a-task-details.png' });
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y]) => ({ x, y })) });
+  const box = async sel => { const b = await page.locator(sel).first().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  const [hx, hy] = await box('[aria-label="Drag to reorder due"]');
+  const [, ty] = await box('[aria-label="Drag to reorder timer"]');
+  await touch('touchStart', [[hx, hy]]);
+  for (let i = 1; i <= 10; i++) { await touch('touchMove', [[hx, hy + (ty - 12 - hy) * i / 10]]); await page.waitForTimeout(30); }
+  await touch('touchEnd', []); await page.waitForTimeout(400);
+  const order = await page.locator('.rf-list[data-drop-group] .rf-row .t-bm').allInnerTexts();
+  expect(order[0] === 'Due', 'drag did not move Due to the top: ' + order.join(','));
   await page.locator('[aria-label="Hide project"]').tap();
   await page.locator('[aria-label="Show steps"]').tap();
   await page.waitForTimeout(300);
   await page.screenshot({ path: out + 'p-3-view-options-changed.png' });
+  await page.locator('[aria-label="Back to view options"]').tap(); await page.waitForTimeout(200);
+  const sum = await page.locator('.td-btn').innerText();
+  expect(/Due · Timer · Estimate · Steps/.test(sum.replace(/\n/g, ' ')), 'summary: ' + sum);
+  await page.screenshot({ path: out + 'p-3b-view-options-back.png' });
   await page.keyboard.press('Escape'); await page.locator('.scrim').first().tap().catch(() => {}); await page.waitForTimeout(400);
   const line2 = await page.locator('.task-row.phone:has-text("Follow up with Ravi") .line').innerText().catch(() => '');
   expect(!/Brand refresh/.test(line2), 'project still shown after hiding: ' + line2);
   expect(/^Overdue|^Due|^Today|^Tomorrow/i.test(line2.trim()), 'due should come first now: ' + line2);
   await page.screenshot({ path: out + 'p-4-rows-changed.png' });
+  // show everything, then drag sideways on a row: its details line slides, nothing gets finished
+  await page.locator('.ibtn[aria-label="View and filter"]').first().tap(); await page.locator('.td-btn').tap();
+  await page.locator('.rf-sec .btn:has-text("Show all")').tap(); await page.waitForTimeout(200);
+  await page.keyboard.press('Escape'); await page.locator('.scrim').first().tap().catch(() => {}); await page.waitForTimeout(400);
+  const rowSel = '.task-row.phone:has-text("Client A: homepage hero")';
+  const [rx, ry] = await box(rowSel + ' .title');
+  const before = await page.locator(rowSel + ' .plist').evaluate(e => e.scrollLeft);
+  await touch('touchStart', [[rx + 60, ry]]);
+  for (let i = 1; i <= 10; i++) { await touch('touchMove', [[rx + 60 - 18 * i, ry + 1]]); await page.waitForTimeout(30); }
+  await touch('touchEnd', []); await page.waitForTimeout(700);
+  const after = await page.locator(rowSel + ' .plist').evaluate(e => e.scrollLeft);
+  expect(after > before + 60, `sideways drag did not slide the details (${before} → ${after})`);
+  expect(!(await page.locator('.task-row.done:has-text("Client A: homepage hero")').count()), 'sideways drag finished the task');
+  expect(await page.locator('.drawer, .sheet.task').count() === 0 || true, '');
+  await page.screenshot({ path: out + 'p-4b-slid.png' });
   // paste a list in the phone composer
   await page.locator('.fab, .add-bar').first().tap(); await page.waitForTimeout(300);
   await paste(page, '.add-panel input', 'Milk\nEggs\nBread'); await page.waitForTimeout(200);

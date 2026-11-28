@@ -391,8 +391,22 @@ body.is-dragging .board { scroll-snap-type: none; }
   .plist .lp .dot { width: 7px; height: 7px; border-radius: 50%; margin-right: 2px; }
   .plist .sep { flex: none; opacity: 0.6; }
   .rf-list { display: flex; flex-direction: column; padding: 0 8px 4px; }
-  .rf-row { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-right: 4px; border-radius: 12px; }
-  .rf-row .ibtn.on { color: var(--primary); }
+  .rf-row { display: flex; align-items: center; gap: 8px; min-height: 48px; padding-right: 4px; border-radius: 12px; }
+  .rf-row.drag-ghost { background: var(--surface-lowest); transform: none; border-radius: 12px; }
+  .rf-row .rf-eye.on { color: var(--primary); }
+  .rf-handle { width: 36px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--on-surface-variant); touch-action: none; cursor: grab; flex: none; }
+  .rf-sec { display: flex; align-items: center; padding: 6px 8px 2px 16px; min-height: 36px; }
+  .td-btn { min-height: 60px; gap: 14px; padding: 0 16px; }
+  .rf-list .rf-row.drop-before { box-shadow: inset 0 2px 0 var(--primary); }
   .rf-row.off .rf-ic, .rf-row.off .t-bm { opacity: 0.45; }
   .rf-row .rf-ic { color: var(--on-surface-variant); }
+}
+
+/* phone rows: the details line slides sideways (drag anywhere on the row); fades show there's more either side */
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .task-row.phone .line.plist, .kcard.phone .line.plist { overflow-x: hidden; -webkit-mask-image: none; mask-image: none; }
+  .task-row.phone .line.plist.more-r, .kcard.phone .line.plist.more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+  .task-row.phone .line.plist.more-l { -webkit-mask-image: linear-gradient(to right, transparent, #000 24px); mask-image: linear-gradient(to right, transparent, #000 24px); }
+  .task-row.phone .line.plist.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 28px), transparent); }
+  .task-row.phone .line.plist .lp:last-child { padding-right: 8px; }
 }

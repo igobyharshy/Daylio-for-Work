@@ -1,0 +1,82 @@
+# Builds Ontrack for computers (Windows installer, Mac app, Linux AppImage) and publishes them on one fixed release.
+# Download links (they always point to the newest build):
+#   Windows: https://github.com/igobyharshy/Daylio-for-Work/releases/download/desktop/Ontrack-Setup.exe
+#   Mac:     https://github.com/igobyharshy/Daylio-for-Work/releases/download/desktop/Ontrack.dmg
+#   Linux:   https://github.com/igobyharshy/Daylio-for-Work/releases/download/desktop/Ontrack.AppImage
+#
+# The app is a window around the live Ontrack (desktop/main.js), so ordinary web changes reach it without a
+# new build. This only rebuilds when the desktop shell changes (or when run by hand).
+# The release is never marked "latest", so the Android link (releases/latest/download/Ontrack.apk) keeps working.
+name: Desktop app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-app
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Make sure the "desktop" release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view desktop -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+          gh release create desktop -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "Ontrack for Windows and Mac" \
+            --notes "Windows: download **Ontrack-Setup.exe** and open it. If Windows says it protected your PC, choose *More info → Run anyway* (the app isn't code-signed yet).
+          Mac: download **Ontrack.dmg**, drag Ontrack to Applications, then right-click it → *Open* the first time.
+          The app opens the live Ontrack, so it stays in sync with your phone and the web, and updates itself with every web release."
+
+  build:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            script: dist:win
+            file: dist/Ontrack-Setup.exe
+          - os: macos-latest
+            script: dist:mac
+            file: dist/Ontrack.dmg
+          - os: ubuntu-latest
+            script: dist:linux
+            file: dist/Ontrack.AppImage
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - name: Build
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          GH_TOKEN: ${{ github.token }}
+        run: npm run ${{ matrix.script }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ontrack-${{ runner.os }}
+          path: desktop/${{ matrix.file }}
+      - name: Publish to the "desktop" release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload desktop "${{ matrix.file }}" --clobber -R "$GITHUB_REPOSITORY"

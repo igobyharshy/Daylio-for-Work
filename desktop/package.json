@@ -1,0 +1,31 @@
+{
+  "name": "ontrack-desktop",
+  "productName": "Ontrack",
+  "version": "1.0.0",
+  "description": "Ontrack for Windows and Mac: track how long work takes, against your estimate.",
+  "author": "Harshy",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win nsis --publish never",
+    "dist:mac": "electron-builder --mac dmg --universal --publish never",
+    "dist:linux": "electron-builder --linux AppImage --publish never"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "app.ontrack.desktop",
+    "productName": "Ontrack",
+    "copyright": "Ontrack",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "offline.html", "build/icon.png"],
+    "win": { "target": "nsis", "icon": "build/icon.png", "artifactName": "Ontrack-Setup.${ext}" },
+    "nsis": { "oneClick": true, "perMachine": false, "createDesktopShortcut": true, "createStartMenuShortcut": true, "shortcutName": "Ontrack", "runAfterFinish": true },
+    "mac": { "target": "dmg", "icon": "build/icon.png", "category": "public.app-category.productivity", "artifactName": "Ontrack.${ext}", "identity": "-", "hardenedRuntime": false },
+    "dmg": { "title": "Ontrack" },
+    "linux": { "target": "AppImage", "icon": "build/icon.png", "category": "Office", "artifactName": "Ontrack.${ext}" }
+  }
+}

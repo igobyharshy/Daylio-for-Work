@@ -195,48 +195,67 @@ function PhoneLine({ t, now, overdue, showProject = true }: { t: Task; now: numb
     if (f === 'remind' && t.remindAt && !t.remindedAt) parts.push(<span key={f} className="lp"><Icon name="bell" size={14} />{cap(relDay(isoDate(new Date(t.remindAt))))} {fmtClock(t.remindAt)}</span>);
   }
   if (!parts.length) return null;
-  return <span className="line plist">{parts.flatMap((x, i) => (i ? [<span key={'s' + i} className="sep" aria-hidden>·</span>, x] : [x]))}</span>;
+  return <DetailLine>{parts.flatMap((x, i) => (i ? [<span key={'s' + i} className="sep" aria-hidden>·</span>, x] : [x]))}</DetailLine>;
 }
 
-/** Phone rows: swipe right to finish (or reopen), swipe left to move to tomorrow. Vertical swipes still scroll. */
-function useSwipe(onRight: () => void, onLeft: (() => void) | null) {
-  const st = useRef<{ x: number; y: number; id: number; mode: 'idle' | 'swipe' | 'scroll' } | null>(null);
-  const reset = (el: HTMLElement) => { el.classList.remove('swiping', 'swipe-r', 'swipe-l', 'armed'); el.style.removeProperty('--sx'); };
-  const TH = 96;
+/** fades at either end of a details line when there is more to see that way */
+function edges(el: HTMLElement) {
+  el.classList.toggle('more-l', el.scrollLeft > 2);
+  el.classList.toggle('more-r', el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+}
+function DetailLine({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    edges(el);
+    const ro = new ResizeObserver(() => edges(el)); ro.observe(el);
+    return () => ro.disconnect();
+  });
+  return <span ref={ref} className="line plist">{children}</span>;
+}
+
+/** Phone rows: a sideways drag anywhere on the row slides its details line (project, due, …) to show the rest.
+ *  Up/down still scrolls the list; a long press still lifts the row to reorder. */
+function useDetailScroll() {
+  const st = useRef<{ x: number; y: number; id: number; mode: 'idle' | 'slide' | 'scroll'; line: HTMLElement | null; left: number; vx: number; t: number; lx: number } | null>(null);
   return {
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-      if (e.pointerType === 'mouse' || (e.target as HTMLElement).closest('button')) return;
-      st.current = { x: e.clientX, y: e.clientY, id: e.pointerId, mode: 'idle' };
+      const target = e.target as HTMLElement;
+      // buttons keep their taps
+      if (e.pointerType === 'mouse' || target.closest('button')) return;
+      const line = e.currentTarget.querySelector<HTMLElement>('.plist');
+      if (!line || line.scrollWidth <= line.clientWidth + 1) return;
+      st.current = { x: e.clientX, y: e.clientY, id: e.pointerId, mode: 'idle', line, left: line.scrollLeft, vx: 0, t: e.timeStamp, lx: e.clientX };
     },
     onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
       const s = st.current; if (!s || s.id !== e.pointerId || document.body.classList.contains('is-dragging')) return;
       const dx = e.clientX - s.x, dy = e.clientY - s.y;
       if (s.mode === 'idle') {
         if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { s.mode = 'scroll'; return; }
-        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.5 && (dx > 0 || onLeft)) s.mode = 'swipe'; else return;
+        if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.2) s.mode = 'slide'; else return;
       }
-      if (s.mode !== 'swipe') return;
-      const el = e.currentTarget;
-      const x = dx > 0 ? Math.min(dx, 160) : onLeft ? Math.max(dx, -160) : 0;
-      el.classList.add('swiping'); el.classList.toggle('swipe-r', x > 0); el.classList.toggle('swipe-l', x < 0); el.classList.toggle('armed', Math.abs(x) >= TH);
-      el.style.setProperty('--sx', x + 'px');
+      if (s.mode !== 'slide' || !s.line) return;
+      const dt = Math.max(1, e.timeStamp - s.t);
+      s.vx = (e.clientX - s.lx) / dt; s.lx = e.clientX; s.t = e.timeStamp;
+      s.line.scrollLeft = s.left - dx;
+      edges(s.line);
     },
     onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
-      const s = st.current; st.current = null; if (!s || s.mode !== 'swipe') return;
-      const el = e.currentTarget; const dx = e.clientX - s.x;
-      // swallow the click that follows the swipe
+      const s = st.current; st.current = null; if (!s || s.mode !== 'slide' || !s.line) return;
+      // swallow the click that follows the drag, then let it glide a little
       const stop = (ev: Event) => { ev.stopPropagation(); ev.preventDefault(); };
       window.addEventListener('click', stop, { capture: true, once: true });
       setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 300);
-      reset(el);
-      if (dx >= TH) onRight(); else if (dx <= -TH && onLeft) onLeft();
+      let v = s.vx * 16; const line = s.line;
+      const glide = () => { if (Math.abs(v) < 0.5) return; line.scrollLeft -= v; edges(line); v *= 0.92; requestAnimationFrame(glide); };
+      requestAnimationFrame(glide);
     },
-    onPointerCancel: (e: React.PointerEvent<HTMLElement>) => { st.current = null; reset(e.currentTarget); },
+    onPointerCancel: () => { st.current = null; },
   };
 }
 
 /** combine the drag props (data-drag-id + onPointerDown) with the swipe handlers */
-function merge(drag: Record<string, unknown> | undefined, sw: ReturnType<typeof useSwipe>) {
+function merge(drag: Record<string, unknown> | undefined, sw: ReturnType<typeof useDetailScroll>) {
   const d = (drag ?? {}) as { onPointerDown?: (e: React.PointerEvent<HTMLElement>) => void } & Record<string, unknown>;
   return { ...d, ...sw, onPointerDown: (e: React.PointerEvent<HTMLElement>) => { sw.onPointerDown(e); d.onPointerDown?.(e); } };
 }
@@ -266,7 +285,7 @@ export function TaskRow({ t, showProject = true, showSun = false, carry = false,
   const calm = (st.settings.rowDetails ?? 'hover') === 'hover';
   // phones: no hover, so rows stay calm: the title and one quiet line of the details picked in View options
   const phone = useIsMobile();
-  const swipe = useSwipe(() => act.toggleDone(t), done ? null : () => act.tomorrow(t));
+  const swipe = useDetailScroll();
   // touch: a long press that doesn't turn into a drag opens the task menu
   const rowRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
