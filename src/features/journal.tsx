@@ -307,7 +307,7 @@ function EntryCard({ e, open, onToggle }: { e: Entry; open: boolean; onToggle: (
   const remove = () => { const undo = st.removeEntry(e.id); toast.show('Entry deleted', { icon: 'trash', action: { label: 'Undo', onClick: undo }, duration: 6000 }); };
   if (!open) return (
     <button id={'entry-' + e.id} className="entry-card state" onClick={onToggle}>
-      <span className="row gap-8 t-bs c-muted"><span>{fmtClock(e.whenAt)}</span>{linked[0] && <span className="row gap-4"><Icon name="subdir" size={14} />{linked[0].title}{linked.length > 1 ? ` +${linked.length - 1}` : ''}</span>}</span>
+      <span className="row gap-8 t-bs c-muted"><span>{fmtClock(e.whenAt)}</span>{linked[0] && <span className="row gap-4"><Icon name="subdir" size={14} />{linked[0].title}{linked.length > 1 ? ` +${linked.length - 1}` : ''}</span>}{(e.habitIds ?? []).map(id => st.habits.find(h => h.id === id)).filter(Boolean).map(h => <span key={h!.id} className="row gap-4"><Icon name="ladder" size={14} />{h!.emoji} {h!.name}</span>)}</span>
       <span className="t-bl" style={{ whiteSpace: 'pre-wrap', display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{e.body}</span>
       {(e.tags.length > 0 || Object.keys(e.trackerValues).length > 0) && <span className="row gap-6" style={{ flexWrap: 'wrap' }}>{e.tags.map(t => <Tag key={t} tone={tagChipTone(t)} icon="tag">{t}</Tag>)}<EntryTrackerPills e={e} /></span>}
     </button>
@@ -407,6 +407,7 @@ function EntryRow({ e }: { e: Entry }) {
         <span className="t-bl" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{e.body}</span>
         <div className="meta" style={{ gap: 8 }}>
           {linked.length > 0 && <span className="m"><Icon name="subdir" />{linked[0].title}{linked.length > 1 ? ` +${linked.length - 1}` : ''}</span>}
+          {(e.habitIds ?? []).map(id => st.habits.find(h => h.id === id)).filter(Boolean).map(h => <span key={h!.id} className="m"><Icon name="ladder" />{h!.emoji} {h!.name}</span>)}
           {e.tags.map(t => <Tag key={t} tone={tagChipTone(t)} icon="tag">{t}</Tag>)}
           <EntryTrackerPills e={e} />
         </div>

@@ -1,4 +1,4 @@
-import type { Project, Task, Entry, Notif, TimeBlock } from './types';
+import type { Project, Task, Entry, Notif, TimeBlock, Habit, HabitLog } from './types';
 import type { Checkin } from './trackers';
 
 // snake_case rows <-> camelCase app objects
@@ -40,10 +40,10 @@ export const taskToRow = (t: Partial<Task>): Row => strip({
 export const taskInsertRow = (t: Partial<Task>): Row => { const r = taskToRow(t); if (r.repeat == null) delete r.repeat; if (r.plan_end == null) delete r.plan_end; return r; };
 
 export const entryFromRow = (r: Row): Entry => ({
-  id: r.id, body: r.body, whenAt: r.when_at, tags: r.tags ?? [], taskIds: r.task_ids ?? [], trackerValues: r.tracker_values ?? {}, isSample: r.is_sample, createdAt: r.created_at,
+  id: r.id, body: r.body, whenAt: r.when_at, tags: r.tags ?? [], taskIds: r.task_ids ?? [], habitIds: r.habit_ids ?? [], trackerValues: r.tracker_values ?? {}, isSample: r.is_sample, createdAt: r.created_at,
 });
 export const entryToRow = (e: Partial<Entry>): Row => strip({
-  id: e.id, body: e.body, when_at: e.whenAt, tags: e.tags, task_ids: e.taskIds, tracker_values: e.trackerValues, is_sample: e.isSample, created_at: e.createdAt,
+  id: e.id, body: e.body, when_at: e.whenAt, tags: e.tags, task_ids: e.taskIds, habit_ids: e.habitIds, tracker_values: e.trackerValues, is_sample: e.isSample, created_at: e.createdAt,
 });
 
 export const notifFromRow = (r: Row): Notif => ({
@@ -68,3 +68,13 @@ function strip(o: Row): Row {
   for (const k in o) if (o[k] !== undefined) r[k] = o[k];
   return r;
 }
+
+export const habitFromRow = (r: Row): Habit => ({
+  id: r.id, name: r.name ?? '', emoji: r.emoji ?? '🪜', kind: r.kind === 'break' ? 'break' : 'build', levels: Array.isArray(r.levels) ? r.levels : [],
+  days: r.days ?? [0, 1, 2, 3, 4, 5, 6], archived: !!r.archived, sort: r.sort ?? 0, createdAt: r.created_at,
+});
+export const habitToRow = (h: Partial<Habit>): Row => strip({
+  id: h.id, name: h.name, emoji: h.emoji, kind: h.kind, levels: h.levels, days: h.days, archived: h.archived, sort: h.sort, created_at: h.createdAt,
+});
+export const habitLogFromRow = (r: Row): HabitLog => ({ id: r.id, habitId: r.habit_id, day: r.day, level: r.level ?? 0, note: r.note ?? '', createdAt: r.created_at });
+export const habitLogToRow = (l: Partial<HabitLog>): Row => strip({ id: l.id, habit_id: l.habitId, day: l.day, level: l.level, note: l.note, created_at: l.createdAt });

@@ -265,6 +265,35 @@ Phone layout below 720 px (bottom nav, mini player, focus timer, bottom sheets) 
   mode brings you back **silently** (native ACTION_LEFT no longer rings).
 - Test: `tools/ui-test/interval.mjs` (sets `window.__ijIdleMs` to test the three strikes quickly).
 
+## 4h. Interval journal UI, phone first + Ladders + More in the nav bar (29 Nov)
+- **Interval journal settings, again** (Harshy: "the functionality is great, the UI sucks"): dropdown only for
+  Repeat, and it opens **under the button, never as a sheet** (`Popover sheet={false}`). Everything else is a
+  switch or a segmented control that splits the width: "When I stop writing" 30 s / 1 min / 2 min / 5 min,
+  "Also ask" Off / Ask / Required. "From … to" with a caption of the real times ("8:15 AM, 10:15 AM … · 7 a day");
+  no "N check-ins a day" chips. Days are round buttons spaced across the width. Questions are cards (handle,
+  "First question", auto-growing text, words stepper ±5, Required switch). The permission list shows **only
+  what's missing** and disappears when everything is allowed. "Test the real alarm" counts down 5-4-3-2-1
+  (big circle in the middle) before it rings. `updateSettings` now takes a function so quick taps don't
+  overwrite each other.
+- **Ladders** (Settings → Experimental, `experimental.ladders`): habits with levels (Atomic Habits idea).
+  Level 1 = the 2-minute version, the top = the whole thing; up to 10 levels; default names "Level N"
+  (stay default and renumber when moved). Build or Break a habit; which weekdays it's for. **Any level keeps
+  the streak**; days it isn't for are skipped; today only breaks it once it's over.
+  - Tables `habits` + `habit_logs` (one row per habit per day, `level` 0 = didn't do it) and
+    `journal_entries.habit_ids` — migration `20261129100000_habit_ladders.sql`, applied to test, then prod
+    after a snapshot. Additive only.
+  - `/ladders`: cards for today (tap a rung to log, tap again to clear, "Didn't"), 7-day squares, streak.
+    `/ladders/:id`: big ladder to log any day (arrows or tap the heatmap to backfill), tiles (streak, best,
+    % done, usual level, days at the top) for 30/90 days/all, level-mix bars, ~26-week heatmap (16 on phones),
+    missed days, and **Notes**: saved as journal entries linked to the habit (shown on the entry in Journal).
+  - Editing levels keeps history right: logs move with their level; a removed level's days drop to the one below.
+  - Code: `src/features/ladders.tsx`, `src/lib/habits.ts` (streak/stats), store `addHabit/updateHabit/deleteHabit/logHabit` (undoable).
+- **Navigation** (`src/app/navitems.ts`): one list for both. PC sidebar gets an "Experimental" section.
+  Phone bar: up to five places → all of them; more than five → **four pinned + More**. More opens a sheet with
+  every place as a tile and a pin on each (max four, `settings.navPins`); swipe up on the bar opens it too;
+  More is highlighted on a page that isn't pinned and shows a dot if a hidden place has a badge.
+- Tests: `tools/ui-test/ladders.mjs` (`--dark` for dark screenshots), `interval.mjs`.
+
 ## 5. How to work on a change (the routine)
 1. **Get the code.** If the repo isn't in the session, attach `igobyharshy/Daylio-for-Work` with push access, clone it, then run `npm ci`.
 2. **Make the change.** Keep to M3 tokens in `tokens.css`, and to existing components and patterns. Don't add new screens or flows beyond what Harshy asks for without checking with him.

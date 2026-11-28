@@ -16,25 +16,33 @@ for (const phone of [false, true]) {
   await page.goto('http://localhost:4173/');
   await page.fill('input[name=email]', 'a@b.c'); await page.fill('input[name=password]', 'test-password');
   await page.click('button[type=submit]'); await page.waitForSelector('.content'); await page.waitForTimeout(800);
-  await page.goto('http://localhost:4173/settings/experimental'); await page.waitForSelector('.ij-card');
+  await page.goto('http://localhost:4173/settings/experimental'); await page.waitForSelector('.ijs-card');
   await page.screenshot({ path: out + k + '-1-off.png' });
-  await page.locator('.ij-top [aria-label="Interval journal"]').click(); await page.waitForTimeout(300);
-  expect(await page.locator('.ij-group').count() === 4, k + ': expected 4 groups');
+  await page.locator('.ijs-hero [aria-label="Interval journal"]').click(); await page.waitForTimeout(300);
+  expect(await page.locator('.ijs-sec').count() === 4, k + ': expected 4 sections');
   await page.screenshot({ path: out + k + '-2-on.png', fullPage: true });
-  // repeat dropdown
-  await page.locator('.ij-select[aria-label^="Repeat"]').click(); await page.locator('.menu-item:has-text("Every 2 hours")').click(); await page.waitForTimeout(200);
+  // repeat dropdown: a small menu under the button, not a sheet
+  await page.locator('.ij-select[aria-label^="Repeat"]').click();
+  expect(await page.locator('.popover.as-sheet').count() === 0, k + ': repeat opened as a sheet');
+  await page.screenshot({ path: out + k + '-2b-dropdown.png' }); await page.locator('.menu-item:has-text("Every 2 hours")').click(); await page.waitForTimeout(200);
   expect((await page.locator('.ij-select[aria-label^="Repeat"]').innerText()).includes('Every 2 hours'), k + ': repeat dropdown did not change');
   // start at 8:15 → chips show :15
   await page.locator('input[aria-label="Start"]').fill('08:15'); await page.waitForTimeout(200);
-  const chips = await page.locator('.ij-pchips > span').allInnerTexts();
-  expect(chips[0]?.includes('8:15') && chips[1]?.includes('10:15'), k + ': times should follow the start: ' + chips.slice(0, 3).join(', '));
+  const sum = await page.locator('.ijs-field:has-text("From") .ijs-text').first().innerText();
+  expect(/8:15 AM, 10:15 AM/.test(sum), k + ': times should follow the start: ' + sum);
   // alarm card
-  await page.locator('.ij-style:has-text("Alarm")').click(); await page.waitForTimeout(200);
+  await page.locator('.ijs-style:has-text("Alarm")').click(); await page.waitForTimeout(200);
   expect(await page.locator('text=Keep me on it until I’m done').count() === 1, k + ': strict option missing');
   await page.screenshot({ path: out + k + '-3-alarm.png', fullPage: true });
+  // test button counts down 5 → 1, then opens
+  await page.locator('.ijs-test').click(); await page.waitForTimeout(300);
+  expect(await page.locator('.ijs-countdown').count() === 1, k + ': no countdown');
+  await page.screenshot({ path: out + k + '-3b-countdown.png' });
+  await page.waitForSelector('.ij-ring', { timeout: 8000 }).catch(async () => { problems.push(k + ': test did not open after the countdown'); await page.screenshot({ path: out + k + '-err.png' }); console.log(problems); });
+  await page.locator('.ij-here').click(); await page.locator('.ij-head [aria-label="Close preview"]').click(); await page.waitForTimeout(300);
   // preview with a 1.5 s inactivity window: two quiet strikes, then it rings
   await page.evaluate(() => { window.__ijIdleMs = 1500; });
-  await page.locator('.ij-try .btn:has-text("Preview")').click(); await page.waitForSelector('.ij-ring');
+  await page.locator('.ijs-try .btn:has-text("Preview")').click(); await page.waitForSelector('.ij-ring');
   await page.screenshot({ path: out + k + '-4-ring.png' });
   await page.locator('.ij-here').click(); await page.waitForSelector('.ij-form');
   expect(await page.locator('.ij-idle').count() === 1, k + ': no inactivity bar');
@@ -59,11 +67,11 @@ for (const phone of [false, true]) {
   expect(await page.locator('.ij').count() === 0, k + ': preview did not close after saving');
   expect(mock.db.journal_entries.length === before, k + ': preview should not save');
   // a real check-in at the current minute, via set times
-  await page.locator('.ij-style:has-text("Notification")').click();
+  await page.locator('.ijs-style:has-text("Notification")').click();
   await page.locator('.ij-select[aria-label^="Repeat"]').click(); await page.locator('.menu-item:has-text("At set times")').click(); await page.waitForTimeout(200);
-  await page.locator('.ij-times .btn:has-text("Add a time")').click(); await page.waitForTimeout(200);
+  await page.locator('.ijs-add').click(); await page.waitForTimeout(200);
   const now = new Date(); const t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  await page.locator('.ij-time-chip input[type=time]').last().fill(t); await page.waitForTimeout(300);
+  await page.locator('.ijs-time input[type=time]').last().fill(t); await page.waitForTimeout(300);
   await page.screenshot({ path: out + k + '-7-times.png', fullPage: true });
   await page.evaluate(() => localStorage.removeItem('ot-ij-last'));
   await page.goto('http://localhost:4173/my-day'); await page.waitForTimeout(1500);

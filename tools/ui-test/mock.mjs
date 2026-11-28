@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 /** createMock({ fresh: true }) = a brand-new account (sees the welcome journey); default = an account that's past it */
 export function createMock({ fresh = false } = {}) {
   const USER = { id: '3284feb9-a6e6-4c59-826e-e9ce61936efb', email: 'ontrack-test@example.com', aud: 'authenticated', role: 'authenticated', app_metadata: { provider: 'email' }, user_metadata: {}, created_at: new Date().toISOString() };
-  const db = { projects: [], tasks: [], journal_entries: [], user_settings: [], notifications: [], daily_checkins: [], time_blocks: [] };
+  const db = { projects: [], tasks: [], journal_entries: [], user_settings: [], notifications: [], daily_checkins: [], time_blocks: [], habits: [], habit_logs: [] };
   if (!fresh) db.user_settings.push({ id: crypto.randomUUID(), user_id: USER.id, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), display_name: 'Ontrack Test', seeded: false,
     data: { onboarding: { done: true, checklist: 'hidden', seen: { myday: true, timer: true, journal: true, insights: true, projects: true, timeline: true } } } });
   const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');

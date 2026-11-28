@@ -16,7 +16,7 @@ import { COVER_NAMES, coverColor, projectProgress, projectStats, statusTone } fr
 import { fmtHHMM, fmtMin, fmtMs, fmtMonDay } from '../lib/time';
 
 // 📥 is reserved for Inbox
-const EMOJIS = ['📁', '🗂️', '📦', '🎬', '🎨', '✏️', '🖌️', '📷', '🎧', '🎵', '🌐', '🖥️', '📱', '⚙️', '🛠️', '🧪', '📈', '📊', '💼', '💰', '🧾', '📝', '📚', '🎓',
+export const EMOJIS = ['📁', '🗂️', '📦', '🎬', '🎨', '✏️', '🖌️', '📷', '🎧', '🎵', '🌐', '🖥️', '📱', '⚙️', '🛠️', '🧪', '📈', '📊', '💼', '💰', '🧾', '📝', '📚', '🎓',
   '✦', '⭐', '🎯', '🚀', '💡', '🧭', '🗺️', '✈️', '🏠', '🌱', '🌿', '☕', '🍳', '🏃', '🧘', '❤️', '👥', '💬', '📣', '🔒', '🧩', '🎮', '📅', '🔥'];
 const COVERS: Cover[] = ['purple', 'blue', 'teal', 'green', 'amber', 'rose', 'grey'];
 
@@ -74,13 +74,13 @@ export function StatusMenu({ anchor, onClose, value, onPick }: { anchor: HTMLEle
   );
 }
 
-function EmojiPicker({ anchor, onClose, onPick, value }: { anchor: HTMLElement | null; onClose: () => void; onPick: (e: string) => void; value?: string }) {
+export function EmojiPicker({ anchor, onClose, onPick, value, list = EMOJIS }: { anchor: HTMLElement | null; onClose: () => void; onPick: (e: string) => void; value?: string; list?: string[] }) {
   return (
     <Popover anchor={anchor} onClose={onClose}>
       <div className="menu" style={{ padding: 12, width: 'auto' }}>
         <div className="t-lm c-muted" style={{ padding: '0 4px 8px' }}>Icon</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 40px)', gap: 4 }}>
-          {EMOJIS.map(e => <button key={e} className={cx('ibtn state emoji', e === value && 'selected')} style={{ fontSize: 22 }} onClick={() => { onPick(e); onClose(); }} aria-label={`Icon ${e}`} aria-pressed={e === value}>{e}</button>)}
+          {list.map(e => <button key={e} className={cx('ibtn state emoji', e === value && 'selected')} style={{ fontSize: 22 }} onClick={() => { onPick(e); onClose(); }} aria-label={`Icon ${e}`} aria-pressed={e === value}>{e}</button>)}
         </div>
       </div>
     </Popover>

@@ -156,14 +156,16 @@ export function useEsc(fn: () => void, active = true) {
 export type Placement = 'below-start' | 'below-end' | 'above-start' | 'above-end' | 'right' | 'left' | 'below-center';
 
 /** Floating layer anchored to an element; flips and clamps to the viewport. */
-export function Popover({ anchor, onClose, placement = 'below-start', gap = 4, children, className, style, closeOnOutside = true }: {
+export function Popover({ anchor, onClose, placement = 'below-start', gap = 4, children, className, style, closeOnOutside = true, sheet = true }: {
   anchor: HTMLElement | null | { x: number; y: number; w?: number; h?: number }; onClose: () => void; placement?: Placement; gap?: number;
   children: ReactNode; className?: string; style?: CSSProperties; closeOnOutside?: boolean;
+  /** phones: open as a bottom sheet (default). false keeps a small dropdown anchored to its button */
+  sheet?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   // phones: menus and pickers open as a bottom sheet (anchored suggestion lists stay anchored)
-  const asSheet = useIsMobile() && closeOnOutside;
+  const asSheet = useIsMobile() && closeOnOutside && sheet;
   useEsc(onClose);
   useLayoutEffect(() => {
     if (asSheet) return;

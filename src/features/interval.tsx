@@ -14,12 +14,14 @@ import { needsReflection } from '../lib/select';
 import { checkinTrackers } from '../lib/trackers';
 import { isDone, isOverdue, todayISO, uid, WEEKDAY_SHORT } from '../lib/time';
 import type { Task } from '../lib/types';
-import { Btn, IBtn, MenuList, Popover, Switch, cx } from '../ui/kit';
+import { Btn, IBtn, MenuList, Popover, Seg, Switch, cx } from '../ui/kit';
 import { Icon } from '../ui/Icon';
 import { TimeInput } from '../ui/pickers';
 import { useToast } from '../ui/Toast';
 import { CheckinDialog } from './trackers';
 import { useDragSort } from './dnd';
+import { useNavigate } from 'react-router-dom';
+import { useIsMobile } from '../lib/native';
 
 const LAST_KEY = 'ot-ij-last';
 type Active = { slot: number; style: 'notify' | 'alarm'; strict: boolean; ringing: boolean; preview?: boolean };
@@ -267,49 +269,61 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
 
 // ---------- Settings · Experimental ----------
 const REPEAT = [{ v: 30, t: 'Every 30 minutes' }, { v: 60, t: 'Every hour' }, { v: 120, t: 'Every 2 hours' }, { v: 180, t: 'Every 3 hours' }, { v: 0, t: 'At set times' }];
-const MODES: { v: ExtraMode; t: string; sub: string }[] = [{ v: 'off', t: 'Don’t ask', sub: '' }, { v: 'ask', t: 'Ask', sub: 'You can leave it empty' }, { v: 'must', t: 'Required', sub: 'Needed before you can save' }];
-const IDLE = [{ v: 30, t: '30 seconds' }, { v: 60, t: '1 minute' }, { v: 120, t: '2 minutes' }, { v: 300, t: '5 minutes' }];
+const MODES: { value: ExtraMode; label: string }[] = [{ value: 'off', label: 'Off' }, { value: 'ask', label: 'Ask' }, { value: 'must', label: 'Required' }];
+const IDLE: { value: string; label: string }[] = [{ value: '30', label: '30 s' }, { value: '60', label: '1 min' }, { value: '120', label: '2 min' }, { value: '300', label: '5 min' }];
+const hm = (t: string) => slotLabel(new Date(`2000-01-01T${t}`));
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-/** a compact dropdown: the button shows the choice, the menu lists them */
-function Select<T extends string | number>({ value, items, onChange, label }: { value: T; items: { v: T; t: string; sub?: string }[]; onChange: (v: T) => void; label: string }) {
+/** a small dropdown that opens right under its button (also on phones: no sheet for four choices) */
+function Select<T extends string | number>({ value, items, onChange, label }: { value: T; items: { v: T; t: string }[]; onChange: (v: T) => void; label: string }) {
   const [el, setEl] = useState<HTMLElement | null>(null);
   const cur = items.find(i => i.v === value) ?? items[0];
   return (
     <>
-      <button type="button" className="ij-select state" aria-label={`${label}: ${cur.t}`} aria-haspopup="menu" onClick={e => setEl(e.currentTarget)}>
-        <span className="grow">{cur.t}</span><Icon name="chevDown" size={18} />
+      <button type="button" className="ij-select state" aria-label={`${label}: ${cur.t}`} aria-haspopup="menu" aria-expanded={!!el} onClick={e => setEl(el ? null : e.currentTarget)}>
+        <span className="grow">{cur.t}</span><Icon name="chevDown" size={20} />
       </button>
       {el && (
-        <Popover anchor={el} onClose={() => setEl(null)}>
-          <MenuList width={Math.max(220, el.offsetWidth)} onClose={() => setEl(null)} items={items.map(i => ({ t: i.t, sub: i.sub || undefined, sel: i.v === value, onClick: () => onChange(i.v) }))} />
+        <Popover anchor={el} onClose={() => setEl(null)} sheet={false}>
+          <MenuList width={el.offsetWidth} onClose={() => setEl(null)} items={items.map(i => ({ t: i.t, sel: i.v === value, onClick: () => onChange(i.v) }))} />
         </Popover>
       )}
     </>
   );
 }
 
-function Group({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) {
+/** a section: title (and a line under it), then its rows */
+function Section({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) {
   return (
-    <div className="ij-group">
-      <div className="ij-gtext"><span className="t-ts">{title}</span>{sub && <span className="t-bs c-muted">{sub}</span>}</div>
-      <div className="ij-gbody">{children}</div>
+    <section className="ijs-sec">
+      <header><h3 className="t-ts">{title}</h3>{sub && <p className="t-bs c-muted">{sub}</p>}</header>
+      <div className="ijs-body">{children}</div>
+    </section>
+  );
+}
+/** label (+ explanation) with a switch on the right */
+function SwitchRow({ label, sub, on, onChange }: { label: string; sub?: string; on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="ijs-row">
+      <span className="ijs-text"><span className="t-bl">{label}</span>{sub && <span className="t-bs c-muted">{sub}</span>}</span>
+      <Switch on={on} onChange={onChange} label={label} />
+    </label>
+  );
+}
+/** label (+ explanation) above a control that takes the full width */
+function Field({ label, sub, children }: { label: string; sub?: string; children: React.ReactNode }) {
+  return (
+    <div className="ijs-field">
+      <span className="ijs-text"><span className="t-bl">{label}</span>{sub && <span className="t-bs c-muted">{sub}</span>}</span>
+      <div className="ijs-ctl">{children}</div>
     </div>
   );
 }
-function Line({ label, children, sub }: { label: string; sub?: string; children: React.ReactNode }) {
-  return (
-    <div className="ij-line">
-      <div className="ij-ltext"><span className="t-bl">{label}</span>{sub && <span className="t-bs c-muted">{sub}</span>}</div>
-      <div className="ij-lctl">{children}</div>
-    </div>
-  );
-}
-const hm = (t: string) => slotLabel(new Date(`2000-01-01T${t}`));
 
 export function ExperimentalSettings() {
   const st = useStore();
   const c = ijConfig(st.settings);
-  const set = (p: Partial<IntervalJournal>) => st.updateSettings({ experimental: { ...(st.settings.experimental ?? {}), intervalJournal: { ...(st.settings.experimental?.intervalJournal ?? {}), ...p } } });
+  const set = (p: Partial<IntervalJournal>) => st.updateSettings(s => ({ experimental: { ...(s.experimental ?? {}), intervalJournal: { ...(s.experimental?.intervalJournal ?? {}), ...p } } }));
   const native = nativeIJ();
   const slots = ijSlots(c);
   const next = c.on ? ijNext(c, new Date(), 1)[0] : null;
@@ -335,142 +349,175 @@ export function ExperimentalSettings() {
     // strict needs "Display over other apps" to bring the check-in back: ask right away
     if (v && native) IntervalAlarm.permissions().then(p => { if (!p.overlay) IntervalAlarm.openPermission({ kind: 'overlay' }); }).catch(() => {});
   };
+  // "Test the alarm": count down so you know it's coming
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (!count) return;
+    const id = window.setTimeout(() => {
+      if (count === 1) { setCount(0); if (!native) window.dispatchEvent(new CustomEvent('ot-ij-try', { detail: { style: c.style } })); }
+      else setCount(count - 1);
+    }, 1000);
+    return () => window.clearTimeout(id);
+  }, [count, native, c.style]);
+  const test = () => {
+    if (count) return;
+    if (native) window.dispatchEvent(new CustomEvent('ot-ij-try', { detail: { real: true } }));
+    setCount(5);
+  };
+  const span = slots.length ? `${hm(fromMinutes(slots[0]))}${slots.length > 1 ? `, ${hm(fromMinutes(slots[1]))}` : ''}${slots.length > 2 ? ` … ${hm(fromMinutes(slots[slots.length - 1]))}` : ''}` : '';
+  const ordinal = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth'];
+
   return (
-    <div className="ij-set">
-      <span className="exp-note t-bs c-muted"><Icon name="science" size={16} />Experimental features go beyond tracking time. They stay off unless you turn them on, so friends you share Ontrack with won’t see them.</span>
-      <section className="set-card ij-card">
-        <div className="ij-top">
-          <span className="ij-ic"><Icon name="alarmOn" /></span>
-          <div className="col gap-4 grow" style={{ minWidth: 0 }}>
-            <span className="t-tm">Interval journal</span>
-            <span className="t-bm c-muted">The alarm clock method. At set times through the day, write what you did and what you’ll do next. It pulls you back when an hour slips into YouTube.</span>
-          </div>
+    <div className="ijs">
+      <p className="ijs-note t-bs c-muted"><Icon name="science" size={16} />Experimental features go beyond tracking time. They stay off unless you turn them on, so friends you share Ontrack with won’t see them.</p>
+      <div className="set-card ijs-card">
+        <label className="ijs-hero">
+          <span className="ijs-ic"><Icon name="alarmOn" /></span>
+          <span className="ijs-text"><span className="t-tm">Interval journal</span><span className="t-bm c-muted">At set times through the day, write what you did and what you’ll do next. It pulls you back when an hour slips away.</span></span>
           <Switch on={c.on} onChange={v => { if (v) try { localStorage.setItem(LAST_KEY, String(Date.now())); } catch { /* ignore */ } set({ on: v }); }} label="Interval journal" />
-        </div>
+        </label>
+
         {c.on && <>
-          <Group title="When" sub={next ? `Next check-in: ${next.toDateString() === new Date().toDateString() ? 'today' : next.toLocaleDateString(undefined, { weekday: 'long' })} at ${slotLabel(next)}` : 'No check-ins with these settings yet.'}>
-            <Line label="Repeat">
-              <Select label="Repeat" value={REPEAT.some(r => r.v === c.every) ? c.every : 60} items={REPEAT} onChange={v => set({ every: v })} />
-            </Line>
+          <Section title="When" sub={next ? `Next check-in ${next.toDateString() === new Date().toDateString() ? 'today' : next.toLocaleDateString(undefined, { weekday: 'long' })} at ${slotLabel(next)}` : 'No check-ins with these settings.'}>
+            <Field label="Repeat"><Select label="Repeat" value={REPEAT.some(r => r.v === c.every) ? c.every : 60} items={REPEAT} onChange={v => set({ every: v })} /></Field>
             {c.every > 0 ? (
-              <Line label="Between" sub="Check-ins follow the start time: start at 8:15 and you get 8:15, 9:15, 10:15…">
-                <div className="row gap-8" style={{ flexWrap: 'wrap' }}>
+              <Field label="From" sub={slots.length ? `${span} · ${slots.length} a day` : undefined}>
+                <div className="ijs-range">
                   <TimeInput value={c.from} onChange={v => set({ from: v })} label="Start" />
-                  <span className="t-bm c-muted">and</span>
+                  <span className="t-bm c-muted">to</span>
                   <TimeInput value={c.to} onChange={v => set({ to: v })} label="End" />
                 </div>
-              </Line>
+              </Field>
             ) : (
-              <Line label="Times">
-                <div className="ij-times">
+              <Field label="Times" sub="Tap a time to change it.">
+                <div className="ijs-times">
                   {sortedTimes.map(t => (
-                    <span key={t} className="ij-time-chip">
+                    <span key={t} className="ijs-time">
                       <TimeInput value={t} onChange={v => set({ times: c.times.map(x => (x === t ? v : x)) })} label={`Check-in at ${hm(t)}`} />
                       <IBtn sm icon="close" label={`Remove ${hm(t)}`} onClick={() => set({ times: c.times.filter(x => x !== t) })} />
                     </span>
                   ))}
-                  <Btn kind="tonal" icon="add" onClick={addTime}>Add a time</Btn>
+                  <button className="ijs-add state" onClick={addTime}><Icon name="add" size={18} />Add</button>
                 </div>
-              </Line>
+              </Field>
             )}
-            <Line label="Days">
-              <div className="row gap-6">
+            <Field label="Days">
+              <div className="ijs-days">
                 {WEEKDAY_SHORT.map((l, i) => (
-                  <button key={i} className={cx('wd-btn state', c.days.includes(i) && 'on')} aria-pressed={c.days.includes(i)}
-                    aria-label={['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][i]}
+                  <button key={i} className={cx('ijs-day state', c.days.includes(i) && 'on')} aria-pressed={c.days.includes(i)} aria-label={DAY_NAMES[i]}
                     onClick={() => set({ days: c.days.includes(i) ? c.days.filter(x => x !== i) : [...c.days, i].sort() })}>{l}</button>
                 ))}
               </div>
-            </Line>
-            {c.every > 0 && slots.length > 0 && (
-              <div className="ij-preview">
-                <span className="t-ls c-muted">{slots.length} check-in{slots.length > 1 ? 's' : ''} a day</span>
-                <div className="ij-pchips">{slots.map(m => <span key={m} className="t-bs tnum">{hm(fromMinutes(m))}</span>)}</div>
-              </div>
-            )}
-          </Group>
+            </Field>
+          </Section>
 
-          <Group title="How it gets you" sub={c.style === 'alarm' ? 'Rings and opens on top of everything, even the lock screen.' : 'A quiet nudge you can tap.'}>
-            <div className="ij-styles" role="radiogroup" aria-label="How it gets you">
-              {([['notify', 'bell', 'Notification', 'A notification at each time. On your computer, Ontrack asks right there.'],
-                ['alarm', 'alarmOn', 'Alarm', native ? 'Rings and fills the screen until you’ve written it.' : 'Rings and fills the screen. Needs the Android app; elsewhere it asks in the app.']] as const).map(([v, ic, t, d]) => (
-                <button key={v} role="radio" aria-checked={c.style === v} className={cx('ij-style state', c.style === v && 'on')} onClick={() => set({ style: v })}>
-                  <Icon name={ic} /><span className="t-ts">{t}</span><span className="t-bs c-muted">{d}</span>
-                  {c.style === v && <Icon name="checkCircle" size={20} className="ij-style-check" />}
+          <Section title="How it gets you">
+            <div className="ijs-styles" role="radiogroup" aria-label="How it gets you">
+              {([['notify', 'bell', 'Notification', 'A nudge you can tap'], ['alarm', 'alarmOn', 'Alarm', native ? 'Rings, fills the screen' : 'Rings in the Android app']] as const).map(([v, ic, t, d]) => (
+                <button key={v} role="radio" aria-checked={c.style === v} className={cx('ijs-style state', c.style === v && 'on')} onClick={() => set({ style: v })}>
+                  <Icon name={ic} /><span className="t-ls">{t}</span><span className="t-bs c-muted">{d}</span>
                 </button>
               ))}
             </div>
-            {c.style === 'alarm' && <div className="ij-rows">
-              <Line label="Keep me on it until I’m done" sub="No skipping or snoozing. Leaving brings you straight back.">
-                <Switch on={c.strict} onChange={turnStrict} label="Keep me on it until I’m done" />
-              </Line>
-              <Line label="When I stop writing" sub="A bar drains at the top. When it runs out you’re back on the alarm screen; the third time it rings until you save.">
-                <Select label="When I stop writing" value={IDLE.some(x => x.v === c.idleSec) ? c.idleSec : 60} items={IDLE} onChange={v => set({ idleSec: v })} />
-              </Line>
-              <Line label="Sound"><Switch on={c.sound} onChange={v => set({ sound: v })} label="Sound" /></Line>
-              <Line label="Vibrate"><Switch on={c.vibrate} onChange={v => set({ vibrate: v })} label="Vibrate" /></Line>
+            {c.style === 'alarm' && <>
+              <SwitchRow label="Keep me on it until I’m done" sub="No skipping or snoozing. Leaving brings you straight back." on={c.strict} onChange={turnStrict} />
+              <Field label="When I stop writing" sub="The bar at the top runs out, you’re back on the alarm screen. The third time it rings until you save.">
+                <div className="ijs-seg"><Seg value={String(IDLE.some(x => Number(x.value) === c.idleSec) ? c.idleSec : 60)} onChange={v => set({ idleSec: Number(v) })} items={IDLE} /></div>
+              </Field>
+              <SwitchRow label="Sound" on={c.sound} onChange={v => set({ sound: v })} />
+              <SwitchRow label="Vibrate" on={c.vibrate} onChange={v => set({ vibrate: v })} />
               {native && <PermissionList strict={c.strict} />}
-            </div>}
-          </Group>
+            </>}
+          </Section>
 
-          <Group title="Questions" sub={`Each answer is saved to your journal as its own entry, tagged “${c.tag}”. Drag to reorder.`}>
-            <div className="ij-qhead t-ls c-muted" aria-hidden><span /><span>Question</span><span>Minimum</span><span>Required</span><span /></div>
-            <div className="ij-qs" data-drop-group="ij-fields">
-              {c.fields.map(f => (
-                <div key={f.id} className="ij-qrow" {...drag(f.id)}>
-                  <span className="rf-handle" data-drag-handle aria-label="Drag to reorder"><Icon name="drag" size={20} /></span>
-                  <input className="ij-input" value={f.title} onChange={e => setField(f.id, { title: e.target.value })} aria-label="Question" placeholder="Type a question" />
-                  <span className="ij-words"><input className="ij-input num tnum" type="number" min={0} max={500} value={f.minWords}
-                    onChange={e => setField(f.id, { minWords: Math.max(0, Math.min(500, Number(e.target.value) || 0)) })} aria-label="Minimum words" /><span className="t-bs c-muted">words</span></span>
-                  <span className="ij-req"><Switch on={f.required} onChange={v => setField(f.id, { required: v })} label="Required" /><span className="t-bs c-muted ij-req-l">Required</span></span>
-                  <IBtn icon="trash" label="Remove question" disabled={c.fields.length <= 1} onClick={() => set({ fields: c.fields.filter(x => x.id !== f.id) })} />
+          <Section title="Questions" sub={`Each answer goes to your journal as its own entry, tagged “${c.tag}”.`}>
+            <div className="ijs-qs" data-drop-group="ij-fields">
+              {c.fields.map((f, i) => (
+                <div key={f.id} className="ijs-q" {...drag(f.id)}>
+                  <div className="ijs-qhead">
+                    <span className="ijs-handle" data-drag-handle aria-label="Drag to reorder"><Icon name="drag" size={20} /></span>
+                    <span className="t-ls c-muted grow">{ordinal[i] ?? `Question ${i + 1}`} question</span>
+                    <IBtn sm icon="trash" label="Remove question" disabled={c.fields.length <= 1} onClick={() => set({ fields: c.fields.filter(x => x.id !== f.id) })} />
+                  </div>
+                  <textarea className="ijs-qtext" rows={1} value={f.title} placeholder="Type the question" aria-label="Question"
+                    onChange={e => setField(f.id, { title: e.target.value.replace(/\n/g, ' ') })}
+                    ref={el => { if (el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; } }} />
+                  <div className="ijs-qfoot">
+                    <span className="ijs-stepper" role="group" aria-label="Minimum words">
+                      <IBtn sm icon="remove" label="Fewer words" disabled={f.minWords <= 0} onClick={() => setField(f.id, { minWords: Math.max(0, f.minWords - 5) })} />
+                      <span className="t-bm tnum">{f.minWords ? `${f.minWords} words` : 'Any length'}</span>
+                      <IBtn sm icon="add" label="More words" onClick={() => setField(f.id, { minWords: Math.min(500, f.minWords + 5) })} />
+                    </span>
+                    <label className="ijs-req t-bm"><Switch on={f.required} onChange={v => setField(f.id, { required: v })} label="Required" />Required</label>
+                  </div>
                 </div>
               ))}
             </div>
-            <div><Btn kind="text" icon="add" onClick={() => set({ fields: [...c.fields, { id: uid(), title: '', prompt: '', minWords: 0, required: false }] })}>Add a question</Btn></div>
-          </Group>
+            <button className="ijs-addq state" onClick={() => set({ fields: [...c.fields, { id: uid(), title: '', prompt: '', minWords: 0, required: false }] })}><Icon name="add" />Add a question</button>
+          </Section>
 
-          <Group title="Also ask" sub="Things worth catching while you’re there.">
-            <Line label="Today’s check-in" sub="Only if you haven’t done it yet"><Select label="Today’s check-in" value={c.checkin} items={MODES} onChange={v => set({ checkin: v })} /></Line>
-            <Line label="Tasks that ran over" sub="Over the estimate, or past a due time"><Select label="Tasks that ran over" value={c.overRun} items={MODES} onChange={v => set({ overRun: v })} /></Line>
-            <Line label="A mistake to learn from"><Select label="A mistake to learn from" value={c.mistake} items={MODES} onChange={v => set({ mistake: v })} /></Line>
-          </Group>
+          <Section title="Also ask" sub="Only shows up when it applies.">
+            <Field label="Today’s check-in" sub="If you haven’t done it yet"><div className="ijs-seg"><Seg value={c.checkin} items={MODES} onChange={v => set({ checkin: v })} /></div></Field>
+            <Field label="Tasks that ran over" sub="Over the estimate, or past a due time"><div className="ijs-seg"><Seg value={c.overRun} items={MODES} onChange={v => set({ overRun: v })} /></div></Field>
+            <Field label="A mistake to learn from"><div className="ijs-seg"><Seg value={c.mistake} items={MODES} onChange={v => set({ mistake: v })} /></div></Field>
+          </Section>
 
-          <div className="ij-try">
+          <div className="ijs-try">
             <Btn kind="tonal" icon="play" onClick={() => window.dispatchEvent(new CustomEvent('ot-ij-try', { detail: {} }))}>Preview</Btn>
-            {native && <Btn kind="outlined" icon="alarmOn" onClick={() => window.dispatchEvent(new CustomEvent('ot-ij-try', { detail: { real: true } }))}>Try the real one in 5 seconds</Btn>}
+            <button className={cx('ijs-test state', count > 0 && 'counting')} onClick={test} aria-live="polite">
+              {count > 0 ? <><span className="ijs-count tnum">{count}</span>{native ? 'Ringing in…' : 'Opening in…'}</> : <><Icon name="alarmOn" size={18} />{native ? 'Test the real alarm' : 'Test it'}</>}
+            </button>
           </div>
         </>}
-      </section>
+      </div>
+      <LaddersCard />
+      {count > 0 && <div className="ijs-countdown" aria-hidden><span className="tnum">{count}</span></div>}
     </div>
   );
 }
 
-/** Android: what the alarm needs, with a button for each missing one */
+/** Ladders on/off. On adds it to the sidebar (PC) and to More in the bar (phone). */
+function LaddersCard() {
+  const st = useStore();
+  const nav = useNavigate();
+  const on = !!st.settings.experimental?.ladders;
+  const phone = useIsMobile();
+  return (
+    <div className="set-card ijs-card">
+      <label className="ijs-hero">
+        <span className="ijs-ic"><Icon name="ladder" /></span>
+        <span className="ijs-text"><span className="t-tm">Ladders</span><span className="t-bm c-muted">Habits with levels, from the 2-minute version up to the whole thing. Any level keeps your streak.</span></span>
+        <Switch on={on} onChange={v => st.updateSettings(s => ({ experimental: { ...(s.experimental ?? {}), ladders: v } }))} label="Ladders" />
+      </label>
+      {on && <div className="ijs-try"><Btn kind="tonal" icon="ladder" onClick={() => nav('/ladders')}>Open Ladders</Btn><span className="t-bs c-muted">{phone ? 'Also under More in the bar at the bottom.' : 'Also in the sidebar, under Experimental.'}</span></div>}
+    </div>
+  );
+}
+
+/** Android: only what's still missing for the alarm, each with an Allow button. Nothing when all is allowed. */
 function PermissionList({ strict }: { strict: boolean }) {
   const [p, setP] = useState<IJPermissions | null>(null);
   const load = () => IntervalAlarm.permissions().then(setP).catch(() => setP(null));
   useEffect(() => { load(); const v = () => document.visibilityState === 'visible' && load(); document.addEventListener('visibilitychange', v); return () => document.removeEventListener('visibilitychange', v); }, []);
   if (!p) return null;
-  const items: { k: IJPermissionKind; label: string; why: string; need: boolean }[] = [
-    { k: 'notifications', label: 'Notifications', why: 'To show the check-in', need: true },
-    { k: 'exactAlarm', label: 'Alarms & reminders', why: 'To ring on the minute', need: true },
-    { k: 'fullScreen', label: 'Full-screen alerts', why: 'To open over the lock screen', need: true },
-    { k: 'overlay', label: 'Display over other apps', why: 'To bring the check-in back if you leave', need: strict },
-    { k: 'battery', label: 'No battery limits', why: 'So Android doesn’t silence it', need: true },
+  const items: { k: IJPermissionKind; label: string; need: boolean }[] = [
+    { k: 'notifications', label: 'Notifications', need: true },
+    { k: 'exactAlarm', label: 'Alarms & reminders', need: true },
+    { k: 'fullScreen', label: 'Full-screen alerts', need: true },
+    { k: 'overlay', label: 'Display over other apps', need: strict },
+    { k: 'battery', label: 'No battery limits', need: true },
   ];
   const missing = items.filter(i => i.need && !p[i.k]);
+  if (!missing.length) return null;
   return (
-    <div className="exp-perms">
-      <span className="t-ls c-muted">{missing.length ? `${missing.length} permission${missing.length > 1 ? 's' : ''} needed` : 'Everything the alarm needs is allowed'}</span>
-      {items.filter(i => i.need).map(i => (
-        <div key={i.k} className="row gap-10 exp-perm">
-          <Icon name={p[i.k] ? 'checkCircle' : 'warn'} size={20} style={{ color: p[i.k] ? 'var(--success)' : 'var(--warning)' }} />
-          <span className="col grow"><span className="t-bm">{i.label}</span><span className="t-bs c-muted">{i.why}</span></span>
-          {!p[i.k] && <Btn kind="tonal" onClick={() => IntervalAlarm.openPermission({ kind: i.k }).then(() => setTimeout(load, 800)).catch(() => {})}>Allow</Btn>}
+    <div className="ijs-perms" role="group" aria-label="Permissions the alarm needs">
+      <span className="ijs-perms-h t-ls"><Icon name="warn" size={18} />The alarm needs {missing.length === 1 ? 'one more permission' : `${missing.length} more permissions`}</span>
+      {missing.map(i => (
+        <div key={i.k} className="ijs-perm">
+          <span className="t-bm grow">{i.label}</span>
+          <Btn kind="tonal" onClick={() => IntervalAlarm.openPermission({ kind: i.k }).then(() => setTimeout(load, 800)).catch(() => {})}>Allow</Btn>
         </div>
       ))}
     </div>
   );
 }
-

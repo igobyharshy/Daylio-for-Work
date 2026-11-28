@@ -94,10 +94,31 @@ export interface Entry {
   whenAt: string;
   tags: string[];
   taskIds: ID[];
+  /** Ladders: habits this entry is about */
+  habitIds: ID[];
   trackerValues: TrackerValues;
   isSample: boolean;
   createdAt: string;
 }
+
+/** Ladders (Settings → Experimental): a habit with levels, from the 2-minute version up to the full thing. */
+export interface HabitLevel { id: ID; name: string; detail: string }
+export interface Habit {
+  id: ID;
+  name: string;
+  emoji: string;
+  /** build a habit, or break one (levels are then how well you held back) */
+  kind: 'build' | 'break';
+  /** lowest first: levels[0] is level 1 */
+  levels: HabitLevel[];
+  /** weekdays it's for: 0 = Monday … 6 = Sunday */
+  days: number[];
+  archived: boolean;
+  sort: number;
+  createdAt: string;
+}
+/** one per habit per day: the level reached (0 = didn't do it) */
+export interface HabitLog { id: ID; habitId: ID; day: string; level: number; note: string; createdAt: string }
 
 export type BlockKind = 'meeting' | 'lunch' | 'break' | 'other';
 /** non-task time on the Timeline: meetings, lunch, breaks */
@@ -161,7 +182,9 @@ export interface Settings {
   /** phone rows: which details sit on the one quiet line under the title, in this order */
   rowFields?: RowFieldPref[];
   /** Settings → Experimental: personal features that go beyond time tracking. Read with ijConfig(). */
-  experimental?: { intervalJournal?: Partial<IntervalJournal> };
+  experimental?: { intervalJournal?: Partial<IntervalJournal>; ladders?: boolean };
+  /** phones: the 4 tabs kept in the bottom bar when there are more than 5 places (the rest live under More) */
+  navPins?: string[];
   /** timers count down from the estimate (default) or up towards it */
   timerDirection?: 'down' | 'up';
   /** Timeline: show the plan, what actually happened, or both */

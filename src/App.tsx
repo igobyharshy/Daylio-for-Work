@@ -18,6 +18,7 @@ import { ProjectPage, ProjectsPage, NewProjectDialog } from './features/projects
 import { DayPanel, JournalPage, ReviewPage, WhatHappenedDialog } from './features/journal';
 import { EstimateFirstHost } from './features/tasks';
 import { InsightsPage } from './features/insights';
+import { LadderPage, LaddersPage } from './features/ladders';
 import { PasswordDialog, SettingsPage } from './features/settings';
 import { TaskDrawer } from './features/drawer';
 import { MiniTimerProvider } from './features/mini';
@@ -105,6 +106,8 @@ function Shell() {
               <Route path="/journal" element={<JournalPage />} />
               <Route path="/journal/review" element={<ReviewPage />} />
               <Route path="/insights" element={<InsightsPage />} />
+              <Route path="/ladders" element={st.settings.experimental?.ladders ? <LaddersPage /> : <Navigate to="/settings/experimental" replace />} />
+              <Route path="/ladders/:id" element={st.settings.experimental?.ladders ? <LadderPage /> : <Navigate to="/settings/experimental" replace />} />
               <Route path="/settings" element={<Navigate to="/settings/work-day" replace />} />
               <Route path="/settings/:tab" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/my-day" replace />} />

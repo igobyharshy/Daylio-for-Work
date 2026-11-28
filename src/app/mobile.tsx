@@ -7,9 +7,11 @@ import { LocalNotifications } from '@capacitor/local-notifications';
 import { useStore, useNow } from '../lib/store';
 import { useUI } from './ui';
 import { Icon } from '../ui/Icon';
-import { IBtn, Ring, cx, useAnchor } from '../ui/kit';
-import { activeTask, myDayTasks, needsReflection } from '../lib/select';
-import { fmtClock, fmtMin, isDone, isOverEstimate, remainingMs, timerView, totalEstimateMin } from '../lib/time';
+import { IBtn, Popover, Ring, cx, useAnchor } from '../ui/kit';
+import { useToast } from '../ui/Toast';
+import { barItems, useNavItems, type NavItem } from './navitems';
+import { activeTask } from '../lib/select';
+import { fmtClock, fmtMin, isOverEstimate, remainingMs, timerView, totalEstimateMin } from '../lib/time';
 import { useTaskActions } from '../features/tasks';
 import { useMiniTimer } from '../features/mini';
 import { NotificationsPanel, ProfileMenu } from './shell';
@@ -39,23 +41,36 @@ export function MobileTopBar() {
   );
 }
 
-/** M3 navigation bar: the four pages, with My Day's to-do count and Journal's reflections. */
+/** M3 navigation bar. Up to five places: all in the bar. More than five: the four pinned ones + More,
+ *  which opens a sheet with every place (pin there to choose the bar). Swipe up on the bar opens it too. */
 export function BottomNav() {
   const st = useStore();
   useKeyboardClass();
   const loc = useLocation();
-  const left = myDayTasks(st.tasks, st.projects).filter(t => !isDone(t)).length;
-  const reflect = needsReflection(st.tasks).length;
-  const items = [
-    { to: '/my-day', label: 'My Day', icon: 'sun', on: 'sunFill', badge: left },
-    { to: '/planner', label: 'Planner', icon: 'planner', on: 'plannerFill', badge: 0 },
-    { to: '/projects', label: 'Projects', icon: 'folder', on: 'folderFill', badge: 0 },
-    { to: '/journal', label: 'Journal', icon: 'book', on: 'bookFill', badge: reflect },
-    { to: '/insights', label: 'Insights', icon: 'insights', on: 'insights', badge: 0 },
-  ] as const;
+  const items = useNavItems();
+  const { bar, more } = barItems(items, st.settings.navPins);
+  const ma = useAnchor<HTMLButtonElement>();
+  const moreBtn = useRef<HTMLButtonElement>(null);
+  const swipe = useRef<{ y: number; x: number } | null>(null);
+  const inBar = bar.some(i => loc.pathname.startsWith(i.to));
+  const hidden = items.filter(i => !bar.includes(i));
+  const hiddenBadge = hidden.reduce((n, i) => n + i.badge, 0);
+  const openMore = () => { if (moreBtn.current) ma.open(moreBtn.current); };
   return (
-    <nav className="m-nav" aria-label="Main">
-      {items.map(it => {
+    <nav className="m-nav" aria-label="Main"
+      onPointerDown={more ? e => {
+        // swipe up from the bar: the finger ends above it, so listen on the window
+        swipe.current = { y: e.clientY, x: e.clientX };
+        const move = (ev: PointerEvent) => {
+          const s0 = swipe.current; if (!s0) return;
+          if (s0.y - ev.clientY > 36 && Math.abs(ev.clientX - s0.x) < 80) { done(); openMore(); }
+        };
+        const done = () => { swipe.current = null; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', done); window.removeEventListener('pointercancel', done); };
+        window.addEventListener('pointermove', move); window.addEventListener('pointerup', done); window.addEventListener('pointercancel', done);
+      } : undefined}
+      onDragStart={e => e.preventDefault()}>
+      {more && <span className="m-nav-grab" aria-hidden />}
+      {bar.map(it => {
         const active = loc.pathname.startsWith(it.to);
         return (
           <NavLink key={it.to} to={it.to} className={cx('m-nav-item', active && 'on')} aria-current={active ? 'page' : undefined}>
@@ -64,14 +79,61 @@ export function BottomNav() {
           </NavLink>
         );
       })}
+      {more && (
+        <button ref={moreBtn} className={cx('m-nav-item', (!inBar || ma.isOpen) && 'on')} aria-label="More places" aria-expanded={ma.isOpen} onClick={e => ma.isOpen ? ma.close() : ma.open(e)}>
+          <span className="m-ind state"><Icon name="apps" />{hiddenBadge > 0 && <span className="m-badge dot" />}</span>
+          <span className="m-label">More</span>
+        </button>
+      )}
+      {ma.isOpen && <MoreSheet anchor={ma.el} onClose={ma.close} items={items} bar={bar} />}
     </nav>
+  );
+}
+
+function MoreSheet({ anchor, onClose, items, bar }: { anchor: HTMLElement | null; onClose: () => void; items: NavItem[]; bar: NavItem[] }) {
+  const st = useStore();
+  const nav = useNavigate();
+  const loc = useLocation();
+  const pins = bar.map(i => i.to);
+  const toast = useToast();
+  const toggle = (to: string) => {
+    if (pins.includes(to)) {
+      if (pins.length <= 1) return;
+      st.updateSettings({ navPins: pins.filter(p => p !== to) });
+    } else if (pins.length >= 4) {
+      toast.show('The bar holds four. Unpin one first.');
+    } else st.updateSettings({ navPins: [...pins, to] });
+  };
+  return (
+    <Popover anchor={anchor} onClose={onClose} className="m-more">
+      <div className="m-more-in">
+        <div className="m-more-head"><span className="t-ts">All places</span><span className="t-bs muted">Pin up to four to the bar</span></div>
+        <div className="m-more-grid">
+          {items.map(it => {
+            const active = loc.pathname.startsWith(it.to), pinned = pins.includes(it.to);
+            return (
+              <div key={it.to} className={cx('m-more-tile', active && 'on')}>
+                <button className="m-more-go state" onClick={() => { onClose(); nav(it.to); }}>
+                  <span className="m-more-ic"><Icon name={active ? it.on : it.icon} />{it.badge > 0 && <span className="m-badge">{it.badge > 99 ? '99+' : it.badge}</span>}</span>
+                  <span className="m-more-label">{it.label}</span>
+                  {it.experimental && <span className="m-more-exp">Experimental</span>}
+                </button>
+                <button className={cx('m-more-pin state', pinned && 'on')} aria-pressed={pinned} aria-label={pinned ? `Unpin ${it.label} from the bar` : `Pin ${it.label} to the bar`} onClick={() => toggle(it.to)}>
+                  <Icon name={pinned ? 'pinFill' : 'pin'} size={18} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </Popover>
   );
 }
 
 /** While typing, the keyboard needs the room: <html class="kb"> hides the nav bar and mini player. */
 function useKeyboardClass() {
   useEffect(() => {
-    const typing = (el: Element | null) => !!el && (el.matches('textarea, [contenteditable=true], input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button])'));
+    const typing = (el: Element | null) => !!el && (el.matches('textarea, [contenteditable=true], input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=time]):not([type=date]):not([type=color])'));
     const sync = () => document.documentElement.classList.toggle('kb', typing(document.activeElement));
     const later = () => setTimeout(sync, 0);
     document.addEventListener('focusin', sync);

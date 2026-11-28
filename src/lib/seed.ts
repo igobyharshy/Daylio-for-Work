@@ -77,7 +77,7 @@ export function buildSample(inboxId: string, now = new Date()) {
 
   const tasks = [exportReel, ravi, hero, emails, planner, standup, grade, story, sound, footer, moodboard, about, renderPrev, invoice, ...history];
 
-  const E = (e: Partial<Entry>): Entry => ({ id: uid(), body: '', whenAt: created, tags: [], taskIds: [], trackerValues: {}, isSample: true, createdAt: created, ...e });
+  const E = (e: Partial<Entry>): Entry => ({ id: uid(), body: '', whenAt: created, tags: [], taskIds: [], habitIds: [], trackerValues: {}, isSample: true, createdAt: created, ...e });
   const entries = [
     E({ body: 'Render settings were wrong, had to re-export. Next time, check the export preset before starting the render.', whenAt: at(-1, 19, 9), tags: ['Task delay'], taskIds: [renderPrev.id], trackerValues: { cause: ['Missed a step'] } }),
     E({ body: 'Client call ran long, pushed export.', whenAt: at(-2, 18, 30), tags: ['Task delay'], taskIds: [hero.id], trackerValues: { cause: ['Scope grew'] } }),

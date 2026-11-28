@@ -2,9 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Session } from '@supabase/supabase-js';
 import { isMobileNow } from './native';
 import { supabase } from './supabase';
-import type { Entry, Notif, Project, Settings, Task, ID, TimeBlock, WorkSession } from './types';
+import type { Entry, Notif, Project, Settings, Task, ID, TimeBlock, WorkSession, Habit, HabitLog } from './types';
 import { DEFAULT_SETTINGS } from './types';
-import { blockFromRow, blockToRow, checkinFromRow, checkinToRow, entryFromRow, entryToRow, notifFromRow, notifToRow, projectFromRow, projectToRow, taskFromRow, taskToRow, taskInsertRow } from './db';
+import { blockFromRow, blockToRow, checkinFromRow, checkinToRow, entryFromRow, entryToRow, habitFromRow, habitLogFromRow, habitLogToRow, habitToRow, notifFromRow, notifToRow, projectFromRow, projectToRow, taskFromRow, taskToRow, taskInsertRow } from './db';
 import type { Checkin, TrackerValues } from './trackers';
 import { buildSample } from './seed';
 import { addDays, elapsed, isoDate, nextOccurrence, outcome, parseDate, pinRepeat, todayISO, uid, workSessions, type Outcome } from './time';
@@ -18,6 +18,8 @@ export interface StoreState {
   notifs: Notif[];
   checkins: Checkin[];
   blocks: TimeBlock[];
+  habits: Habit[];
+  habitLogs: HabitLog[];
   settings: Settings;
   displayName: string;
   email: string;
@@ -65,10 +67,14 @@ export interface Store extends StoreState {
   deleteEntry: (id: ID) => void;
   addNotif: (n: Partial<Notif>) => void;
   markNotifsRead: (ids?: ID[]) => void;
-  updateSettings: (patch: Partial<Settings>) => void;
+  updateSettings: (patch: Partial<Settings> | ((s: Settings) => Partial<Settings>)) => void;
   setDisplayName: (name: string) => void;
   clearSample: () => Promise<void>;
   /** step back / forward through recent changes (Ctrl+Z / Ctrl+Shift+Z). Returns what was undone, or null */
+  addHabit: (h: Partial<Habit>) => Habit;
+  updateHabit: (id: ID, patch: Partial<Habit>) => void;
+  deleteHabit: (id: ID) => void;
+  logHabit: (habitId: ID, day: string, level: number | null, note?: string) => void;
   undo: () => string | null;
   redo: () => string | null;
   hasSample: boolean;
@@ -84,13 +90,13 @@ export const useStore = () => {
   return s;
 };
 
-type Table = 'projects' | 'tasks' | 'journal_entries' | 'notifications' | 'daily_checkins' | 'time_blocks';
+type Table = 'projects' | 'tasks' | 'journal_entries' | 'notifications' | 'daily_checkins' | 'time_blocks' | 'habits' | 'habit_logs';
 
 export function StoreProvider({ session, children }: { session: Session; children: ReactNode }) {
   const toast = useToast();
   const userId = session.user.id;
   const [state, setState] = useState<StoreState>({
-    loaded: false, projects: [], tasks: [], entries: [], notifs: [], checkins: [], blocks: [], settings: DEFAULT_SETTINGS,
+    loaded: false, projects: [], tasks: [], entries: [], notifs: [], checkins: [], blocks: [], habits: [], habitLogs: [], settings: DEFAULT_SETTINGS,
     displayName: '', email: session.user.email ?? '', userId,
   });
   const stateRef = useRef(state);
@@ -107,7 +113,7 @@ export function StoreProvider({ session, children }: { session: Session; childre
 
   // ---------- load ----------
   const load = useCallback(async (initial: boolean) => {
-    const [pr, tr, er, nr, sr, cr, br] = await Promise.all([
+    const [pr, tr, er, nr, sr, cr, br, hr, lr] = await Promise.all([
       supabase.from('projects').select('*').order('sort'),
       supabase.from('tasks').select('*').order('sort'),
       supabase.from('journal_entries').select('*').order('when_at', { ascending: false }),
@@ -115,10 +121,16 @@ export function StoreProvider({ session, children }: { session: Session; childre
       supabase.from('user_settings').select('*').maybeSingle(),
       supabase.from('daily_checkins').select('*').order('day', { ascending: false }).limit(400),
       supabase.from('time_blocks').select('*').order('start_at'),
+      supabase.from('habits').select('*').order('sort'),
+      supabase.from('habit_logs').select('*').order('day', { ascending: false }).limit(5000),
     ]);
     // meetings & breaks are optional: if that table can't be read, the rest of the app still loads
     if (br.error) console.warn('time_blocks not available', br.error);
     const blocks = (br.data ?? []).map(blockFromRow);
+    // Ladders are optional too
+    if (hr.error || lr.error) console.warn('habits not available', hr.error ?? lr.error);
+    const habits = (hr.data ?? []).map(habitFromRow);
+    const habitLogs = (lr.data ?? []).map(habitLogFromRow);
     const err = pr.error || tr.error || er.error || nr.error || sr.error || cr.error;
     if (err) { fail(err); return; }
     let projects = (pr.data ?? []).map(projectFromRow);
@@ -164,7 +176,7 @@ export function StoreProvider({ session, children }: { session: Session; childre
     if (jd.manual === 'Mistake') jd.manual = '';
     if (jd.fromTask === 'Task delay') jd.fromTask = '';
     setState(s => ({
-      ...s, loaded: true, projects, tasks, entries, notifs, checkins, blocks,
+      ...s, loaded: true, projects, tasks, entries, notifs, checkins, blocks, habits, habitLogs,
       settings: {
         ...DEFAULT_SETTINGS, ...sd, notif: { ...DEFAULT_SETTINGS.notif, ...(sd.notif ?? {}) }, journalDefaults: jd,
         // "Archived" is a flag for projects now, not a status
@@ -190,7 +202,7 @@ export function StoreProvider({ session, children }: { session: Session; childre
   // realtime: merge changes from other devices
   useEffect(() => {
     const map: Record<Table, [keyof StoreState, (r: any) => any]> = {
-      projects: ['projects', projectFromRow], tasks: ['tasks', taskFromRow], journal_entries: ['entries', entryFromRow], notifications: ['notifs', notifFromRow], daily_checkins: ['checkins', checkinFromRow], time_blocks: ['blocks', blockFromRow],
+      projects: ['projects', projectFromRow], tasks: ['tasks', taskFromRow], journal_entries: ['entries', entryFromRow], notifications: ['notifs', notifFromRow], daily_checkins: ['checkins', checkinFromRow], time_blocks: ['blocks', blockFromRow], habits: ['habits', habitFromRow], habit_logs: ['habitLogs', habitLogFromRow],
     };
     const ch = supabase.channel('sync-' + userId);
     (Object.keys(map) as Table[]).forEach(table => {
@@ -214,7 +226,7 @@ export function StoreProvider({ session, children }: { session: Session; childre
   }, [userId]);
 
   // ---------- local mutation helpers ----------
-  const patchList = <K extends 'projects' | 'tasks' | 'entries' | 'notifs' | 'checkins' | 'blocks'>(key: K, id: ID, patch: any) =>
+  const patchList = <K extends 'projects' | 'tasks' | 'entries' | 'notifs' | 'checkins' | 'blocks' | 'habits' | 'habitLogs'>(key: K, id: ID, patch: any) =>
     setState(s => ({ ...s, [key]: (s[key] as any[]).map(x => (x.id === id ? { ...x, ...patch } : x)) }));
 
   // ---------- tasks ----------
@@ -486,6 +498,42 @@ export function StoreProvider({ session, children }: { session: Session; childre
     write(supabase.from('time_blocks').update(blockToRow(patch)).eq('id', id));
   }, [write]);
 
+  // ---------- Ladders (habits with levels) ----------
+  const addHabit = useCallback((h: Partial<Habit>): Habit => {
+    const s = stateRef.current;
+    const habit: Habit = { id: uid(), name: '', emoji: '🪜', kind: 'build', levels: [], days: [0, 1, 2, 3, 4, 5, 6], archived: false, sort: (s.habits.reduce((m, x) => Math.max(m, x.sort), 0) || 0) + 1, createdAt: new Date().toISOString(), ...h };
+    setState(st => ({ ...st, habits: [...st.habits, habit] }));
+    write(supabase.from('habits').insert({ ...habitToRow(habit), user_id: userId }));
+    return habit;
+  }, [write, userId]);
+  const updateHabit = useCallback((id: ID, patch: Partial<Habit>) => {
+    patchList('habits', id, patch);
+    write(supabase.from('habits').update(habitToRow(patch)).eq('id', id));
+  }, [write]);
+  const deleteHabit = useCallback((id: ID) => {
+    setState(st => ({ ...st, habits: st.habits.filter(x => x.id !== id), habitLogs: st.habitLogs.filter(l => l.habitId !== id) }));
+    write(supabase.from('habits').delete().eq('id', id));
+  }, [write]);
+  /** set the level reached on a day (0 = didn't do it); null clears the day */
+  const logHabit = useCallback((habitId: ID, day: string, level: number | null, note?: string) => {
+    const cur = stateRef.current.habitLogs.find(l => l.habitId === habitId && l.day === day);
+    if (level == null && note == null) {
+      if (!cur) return;
+      setState(st => ({ ...st, habitLogs: st.habitLogs.filter(l => l.id !== cur.id) }));
+      write(supabase.from('habit_logs').delete().eq('id', cur.id));
+      return;
+    }
+    if (cur) {
+      const patch: Partial<HabitLog> = { ...(level != null ? { level } : {}), ...(note != null ? { note } : {}) };
+      patchList('habitLogs', cur.id, patch);
+      write(supabase.from('habit_logs').update(habitLogToRow(patch)).eq('id', cur.id));
+    } else {
+      const log: HabitLog = { id: uid(), habitId, day, level: level ?? 0, note: note ?? '', createdAt: new Date().toISOString() };
+      setState(st => ({ ...st, habitLogs: [log, ...st.habitLogs] }));
+      write(supabase.from('habit_logs').insert({ ...habitLogToRow(log), user_id: userId }));
+    }
+  }, [write, userId]);
+
   // ---------- projects ----------
   const addProject = useCallback((p: Partial<Project>): Project => {
     const s = stateRef.current;
@@ -538,7 +586,7 @@ export function StoreProvider({ session, children }: { session: Session; childre
 
   // ---------- journal ----------
   const addEntry = useCallback((e: Partial<Entry>): Entry => {
-    const entry: Entry = { id: uid(), body: '', whenAt: new Date().toISOString(), tags: [], taskIds: [], trackerValues: {}, isSample: false, createdAt: new Date().toISOString(), ...e };
+    const entry: Entry = { id: uid(), body: '', whenAt: new Date().toISOString(), tags: [], taskIds: [], habitIds: [], trackerValues: {}, isSample: false, createdAt: new Date().toISOString(), ...e };
     setState(st => ({ ...st, entries: [entry, ...st.entries] }));
     write(supabase.from('journal_entries').insert({ ...entryToRow(entry), user_id: userId }));
     return entry;
@@ -567,8 +615,11 @@ export function StoreProvider({ session, children }: { session: Session; childre
   }, [write]);
 
   // ---------- settings ----------
-  const updateSettings = useCallback((patch: Partial<Settings>) => {
-    const next = { ...stateRef.current.settings, ...patch };
+  const updateSettings = useCallback((patch: Partial<Settings> | ((s: Settings) => Partial<Settings>)) => {
+    // build on the newest settings, even when two changes land before the next render
+    const cur = stateRef.current.settings;
+    const next = { ...cur, ...(typeof patch === 'function' ? patch(cur) : patch) };
+    stateRef.current = { ...stateRef.current, settings: next };
     setState(st => ({ ...st, settings: next }));
     write(supabase.from('user_settings').update({ data: next }).eq('user_id', userId));
   }, [write, userId]);
@@ -663,7 +714,7 @@ export function StoreProvider({ session, children }: { session: Session; childre
     for (const c of changes) {
       const row = rowOf(c);
       if (!row) continue;
-      const key = ({ tasks: 't', entries: 'e', blocks: 'b', projects: 'p' } as const)[c.table] + row.id;
+      const key = ({ tasks: 't', entries: 'e', blocks: 'b', projects: 'p', habits: 'h', habitLogs: 'l' } as const)[c.table] + row.id;
       const tid = pending.current.get(key);
       if (tid != null) { window.clearTimeout(tid); pending.current.delete(key); }
     }
@@ -707,12 +758,13 @@ export function StoreProvider({ session, children }: { session: Session; childre
         addTask, updateTask, deleteTask, startTask, pauseTask, finishTask, reopenTask, skipOccurrence, reEstimate, setFinishTime, setStatus, removeTask, removeEntry, removeProject,
         setStartTime, editSession, saveLog, resetTimer, planTask, addBlock, updateBlock, removeBlock,
         addProject, updateProject, deleteProject, addEntry, updateEntry, deleteEntry,
+        addHabit, updateHabit, deleteHabit, logHabit,
       }),
       addNotif, markNotifsRead, updateSettings, setDisplayName, clearSample, saveCheckin, skipCheckin, undo, redo,
       checkinFor: (day: string) => state.checkins.find(c => c.day === day),
       hasSample: state.projects.some(p => p.isSample) || state.tasks.some(t => t.isSample) || state.entries.some(e => e.isSample) || state.checkins.some(c => c.isSample),
     };
-  }, [state, mark, undo, redo, setStartTime, editSession, saveLog, resetTimer, planTask, addBlock, updateBlock, removeBlock, setStatus, removeTask, removeEntry, removeProject, saveCheckin, skipCheckin, addTask, updateTask, deleteTask, startTask, pauseTask, finishTask, reopenTask, skipOccurrence, reEstimate, setFinishTime, addProject, updateProject, deleteProject, addEntry, updateEntry, deleteEntry, addNotif, markNotifsRead, updateSettings, setDisplayName, clearSample]);
+  }, [state, mark, undo, redo, setStartTime, editSession, saveLog, resetTimer, planTask, addBlock, updateBlock, removeBlock, setStatus, removeTask, removeEntry, removeProject, saveCheckin, skipCheckin, addTask, updateTask, deleteTask, startTask, pauseTask, finishTask, reopenTask, skipOccurrence, reEstimate, setFinishTime, addProject, updateProject, deleteProject, addEntry, updateEntry, deleteEntry, addHabit, updateHabit, deleteHabit, logHabit, addNotif, markNotifsRead, updateSettings, setDisplayName, clearSample]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }
@@ -735,14 +787,14 @@ export function useNow(ms = 1000, active = true) {
 
 // ---------- undo helpers ----------
 const UNDO_LIMIT = 50;
-const UNDO_TABLES = ['projects', 'tasks', 'entries', 'blocks'] as const;
+const UNDO_TABLES = ['projects', 'tasks', 'entries', 'blocks', 'habits', 'habitLogs'] as const;
 type UndoTable = typeof UNDO_TABLES[number];
 type Snap = Pick<StoreState, UndoTable>;
 interface UndoChange { table: UndoTable; before: any | null; after: any | null }
 interface UndoStep { changes: UndoChange[]; label: string }
-const DB_TABLE: Record<UndoTable, string> = { projects: 'projects', tasks: 'tasks', entries: 'journal_entries', blocks: 'time_blocks' };
-const TO_ROW: Record<UndoTable, (x: any) => any> = { projects: projectToRow, tasks: taskToRow, entries: entryToRow, blocks: blockToRow };
-const snapOf = (s: StoreState): Snap => ({ projects: s.projects, tasks: s.tasks, entries: s.entries, blocks: s.blocks });
+const DB_TABLE: Record<UndoTable, string> = { projects: 'projects', tasks: 'tasks', entries: 'journal_entries', blocks: 'time_blocks', habits: 'habits', habitLogs: 'habit_logs' };
+const TO_ROW: Record<UndoTable, (x: any) => any> = { projects: projectToRow, tasks: taskToRow, entries: entryToRow, blocks: blockToRow, habits: habitToRow, habitLogs: habitLogToRow };
+const snapOf = (s: StoreState): Snap => ({ projects: s.projects, tasks: s.tasks, entries: s.entries, blocks: s.blocks, habits: s.habits, habitLogs: s.habitLogs });
 function diffSnaps(a: Snap, b: Snap): UndoChange[] {
   const out: UndoChange[] = [];
   for (const t of UNDO_TABLES) {
@@ -761,7 +813,7 @@ function describe(changes: UndoChange[]): string {
   const main = changes.find(c => c.table === 'projects' && (!c.before || !c.after)) ?? changes.find(c => c.table === 'tasks') ?? changes[0];
   const row = main.after ?? main.before;
   const raw = row.title ?? row.name ?? (row.body ? String(row.body).split('\n')[0] : '') ?? '';
-  const name = raw ? `“${raw.length > 32 ? raw.slice(0, 31) + '…' : raw}”` : ({ tasks: 'a task', projects: 'a project', entries: 'a journal entry', blocks: 'a time block' } as const)[main.table];
+  const name = raw ? `“${raw.length > 32 ? raw.slice(0, 31) + '…' : raw}”` : ({ tasks: 'a task', projects: 'a project', entries: 'a journal entry', blocks: 'a time block', habits: 'a ladder', habitLogs: 'a ladder level' } as const)[main.table];
   const verb = !main.before ? 'adding' : !main.after ? 'deleting' : 'changes to';
   const same = changes.filter(c => c.table === main.table && !c.before === !main.before && !c.after === !main.after).length;
   if (same > 1 && !main.before) return `adding ${same} ${main.table === 'tasks' ? 'tasks' : 'items'}`;

@@ -5,12 +5,13 @@ import { supabase } from '../lib/supabase';
 import { useUI } from './ui';
 import { Icon } from '../ui/Icon';
 import { Btn, Chip, IBtn, Popover, Tag, cx, useAnchor, type Placement } from '../ui/kit';
-import { myDayTasks, needsReflection, tagChipTone } from '../lib/select';
+import { needsReflection, tagChipTone } from '../lib/select';
 import { TimerChip } from '../features/common';
 import { ACCENTS } from '../lib/accents';
 import { useToast } from '../ui/Toast';
+import { useNavItems, type NavItem } from './navitems';
 import { useReplayIntro } from '../features/onboarding';
-import { fmtClock, fmtDayShort, isDone, relDay, isoDate, cap } from '../lib/time';
+import { fmtClock, fmtDayShort, relDay, isoDate, cap } from '../lib/time';
 
 /** Apply the colour theme to <html data-theme>; 'system' follows the device. Mirrors to localStorage so the next load paints right away. */
 export function useApplyTheme(theme: 'light' | 'dark' | 'system' = 'light') {
@@ -191,29 +192,25 @@ export function NotificationsPanel({ anchor, onClose }: { anchor: HTMLElement | 
 }
 
 export function NavDrawer() {
-  const st = useStore();
   const loc = useLocation();
-  const left = myDayTasks(st.tasks, st.projects).filter(t => !isDone(t)).length;
-  const reflect = needsReflection(st.tasks).length;
-  const items = [
-    { to: '/my-day', label: 'My Day', icon: 'sun', on: 'sunFill', count: left },
-    { to: '/planner', label: 'Planner', icon: 'planner', on: 'plannerFill' },
-    { to: '/projects', label: 'Projects', icon: 'folder', on: 'folderFill' },
-    { to: '/journal', label: 'Journal', icon: 'book', on: 'bookFill', warn: reflect },
-    { to: '/insights', label: 'Insights', icon: 'insights', on: 'insights' },
-  ] as const;
+  const items = useNavItems();
+  const main = items.filter(i => !i.experimental), exp = items.filter(i => i.experimental);
+  const link = (it: NavItem) => {
+    const active = loc.pathname.startsWith(it.to);
+    return (
+      <NavLink key={it.to} to={it.to} className={cx('nav-item state', active && 'on')}>
+        <Icon name={active ? it.on : it.icon} />{it.label}
+        {it.badge > 0 && <span className="count-r" data-tip={it.badgeTip}>{it.badge}</span>}
+      </NavLink>
+    );
+  };
   return (
     <nav className="nav" aria-label="Main">
-      {items.map(it => {
-        const active = loc.pathname.startsWith(it.to);
-        return (
-          <NavLink key={it.to} to={it.to} className={cx('nav-item state', active && 'on')}>
-            <Icon name={active ? it.on : it.icon} />{it.label}
-            {'count' in it && it.count > 0 && <span className="count-r">{it.count}</span>}
-            {'warn' in it && it.warn > 0 && <span className="count-r" data-tip={`${it.warn} ${it.warn === 1 ? 'task' : 'tasks'} to reflect on`}>{it.warn}</span>}
-          </NavLink>
-        );
-      })}
+      {main.map(link)}
+      {exp.length > 0 && <>
+        <span className="nav-section t-ls">Experimental</span>
+        {exp.map(link)}
+      </>}
     </nav>
   );
 }
