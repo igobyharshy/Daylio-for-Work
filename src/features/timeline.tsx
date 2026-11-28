@@ -93,17 +93,13 @@ export function TimelineView() {
   }, [tasks, st.blocks, d0, d1, mode, now, arch, day, today]);
 
   // ---------- hour range & sizing ----------
+  // The whole day, 12 am to 12 am: personal things happen outside work hours too.
+  // The zoom fits the work day on screen; the rest of the day is a sideways scroll away.
   const [ws, we] = [st.settings.workStart, st.settings.workEnd].map(x => atTime(day, x).getTime());
-  let lo = ws, hi = we;
-  rows.forEach(r => {
-    if (r.type === 'block') { lo = Math.min(lo, r.s); hi = Math.max(hi, r.e); return; }
-    if (r.plan && mode !== 'actual') { lo = Math.min(lo, r.plan[0]); hi = Math.max(hi, r.plan[1]); }
-    if (mode !== 'plan') r.acts.forEach(a => { lo = Math.min(lo, a.s); hi = Math.max(hi, a.e); });
-  });
-  if (isToday) { lo = Math.min(lo, now); hi = Math.max(hi, now + 30 * MIN); }
-  const startH = Math.max(0, Math.floor((Math.max(lo, d0) - d0) / H));
-  const endH = Math.min(24, Math.ceil((Math.min(hi, d1) - d0) / H));
-  const hours = Math.max(1, endH - startH);
+  const startH = 0;
+  const endH = 24;
+  const hours = 24;
+  const fitHours = Math.min(24, Math.max(8, Math.ceil((we - ws) / H) + 1));
   const r0 = d0 + startH * H;
   const r1 = d0 + endH * H;
 
@@ -118,7 +114,7 @@ export function TimelineView() {
   // phones: a narrow name column so most of the screen is the timeline itself
   const phone = useIsMobile();
   const labelW = phone ? 112 : LABEL_W;
-  const hourW = Math.max(phone ? 72 : 64, Math.floor((wrapW - labelW - 2) / hours));
+  const hourW = Math.max(phone ? 72 : 64, Math.floor((wrapW - labelW - 2) / fitHours));
   const laneW = hourW * hours;
   const X = (ms: number) => ((Math.max(r0, Math.min(r1, ms)) - r0) / H) * hourW;
   const rowH = mode === 'both' ? 54 : 44;
