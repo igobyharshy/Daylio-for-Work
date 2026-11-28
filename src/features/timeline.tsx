@@ -327,7 +327,7 @@ export function TimelineView() {
           <div className="tl-scroll" ref={scrollRef}>
             <div className="tl-grid" style={{ width: labelW + laneW }}>
               <div className="tl-head">
-                <div className="tl-corner t-bs c-muted">{rows.length ? `${rows.length} ${rows.length === 1 ? 'item' : 'items'}` : ''}</div>
+                <div className="tl-corner t-bs c-muted">{rows.length ? `${rows.length} ${rows.length === 1 ? 'item' : 'items'}` : 'No items'}</div>
                 <div className="tl-hours" style={{ width: laneW }}>
                   {Array.from({ length: hours }, (_, i) => {
                     const h = startH + i;
@@ -353,8 +353,12 @@ export function TimelineView() {
                 </div>
 
                 {rows.length === 0 && (
-                  <div className="tl-empty t-bm c-muted" style={{ marginLeft: phone ? 0 : labelW }}>
-                    {mode === 'actual' ? 'No timer time on this day yet.' : 'Nothing planned yet. Drag a task from “To plan”, or add a meeting or break.'}
+                  // a normal row (name cell pinned on the left) so the grid never shows through while scrolling
+                  <div className="tl-row tl-none">
+                    <div className="tl-label"><span className="t-bs c-muted">{mode === 'actual' ? 'No time yet' : 'Nothing planned'}</span></div>
+                    <div className="tl-lane" style={{ width: laneW }}>
+                      <span className="tl-empty t-bm c-muted">{mode === 'actual' ? 'No timer time on this day yet.' : phone ? 'Drag a task here from “To plan”, or add a meeting or break.' : 'Drag a task from “To plan” onto a time, or add a meeting or break.'}</span>
+                    </div>
                   </div>
                 )}
 
