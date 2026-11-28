@@ -219,6 +219,11 @@ export function StoreProvider({ session, children }: { session: Session; childre
 
   // ---------- tasks ----------
   const updateTask = useCallback((id: ID, patch: Partial<Task>) => {
+    // a multi-day plan can't end before it starts: moving or clearing the first day trims the span
+    if ('myDayDate' in patch && !('planEnd' in patch)) {
+      const cur = stateRef.current.tasks.find(x => x.id === id);
+      if (cur?.planEnd && (!patch.myDayDate || cur.planEnd <= patch.myDayDate)) patch = { ...patch, planEnd: null };
+    }
     patchList('tasks', id, patch);
     write(supabase.from('tasks').update(taskToRow(patch)).eq('id', id));
   }, [write]);
@@ -231,7 +236,7 @@ export function StoreProvider({ session, children }: { session: Session; childre
       id: uid(), projectId: inbox?.id ?? null, title: '', status: s.settings.taskStatuses.find(x => x.note?.startsWith('Default'))?.name ?? 'Not started',
       dueDate: null, dueTime: null, estimateMin: null, reEstimates: [], myDayDate: null, remindAt: null, remindedAt: null,
       steps: [], note: '', elapsedMs: 0, runStartedAt: null, pausedAt: null, firstStartedAt: null, finishedAt: null, plannedStart: null, sessions: [], reflection: 'none',
-      snoozeUntil: null, sort: maxSort + 1, isSample: false, createdAt: new Date().toISOString(), repeat: null, ...t,
+      snoozeUntil: null, sort: maxSort + 1, isSample: false, createdAt: new Date().toISOString(), repeat: null, planEnd: null, ...t,
     };
     setState(st => ({ ...st, tasks: [...st.tasks, task] }));
     write(supabase.from('tasks').insert({ ...taskInsertRow(task), user_id: userId }));

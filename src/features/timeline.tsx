@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, useEffect } from 'react';
 import { useStore, useNow } from '../lib/store';
 import { useUI } from '../app/ui';
 import type { BlockKind, Task, TimeBlock } from '../lib/types';
@@ -23,6 +23,7 @@ import {
 
 const H = 3600000, MIN = 60000;
 const LABEL_W = 232;
+const ZOOM_KEY = 'ontrack-tl-zoom';
 const SNAP = 5 * MIN;
 type Mode = 'plan' | 'actual' | 'both';
 
@@ -114,8 +115,14 @@ export function TimelineView() {
   // phones: a narrow name column so most of the screen is the timeline itself
   const phone = useIsMobile();
   const labelW = phone ? 112 : LABEL_W;
-  const hourW = Math.max(phone ? 72 : 64, Math.floor((wrapW - labelW - 2) / fitHours));
+  // zoom: how many hours fit across the screen (the zoom bar's handles change it). Default: the work day.
+  const minVis = phone ? 1.5 : 2;
+  const [zoomH, setZoomH] = useState<number | null>(() => { try { const v = Number(localStorage.getItem(ZOOM_KEY)); return v >= 1 && v <= 24 ? v : null; } catch { return null; } });
+  const visH = Math.max(minVis, Math.min(24, zoomH ?? fitHours));
+  const viewW = Math.max(120, wrapW - labelW - 2);
+  const hourW = viewW / visH;
   const laneW = hourW * hours;
+  const labelEvery = hourW >= 52 ? 1 : hourW >= 26 ? 2 : hourW >= 17 ? 3 : 6;
   const X = (ms: number) => ((Math.max(r0, Math.min(r1, ms)) - r0) / H) * hourW;
   const rowH = mode === 'both' ? 54 : 44;
 
@@ -124,7 +131,8 @@ export function TimelineView() {
   const scrolledFor = useRef('');
   useLayoutEffect(() => {
     const el = scrollRef.current; if (!el) return;
-    const key = `${day}|${hourW}|${startH}|${labelW}`;
+    // (not re-run on zoom: zooming keeps its own place, see setZoom)
+    const key = `${day}|${startH}|${labelW}|${wrapW > 0}`;
     if (scrolledFor.current === key) return;
     scrolledFor.current = key;
     // start of the work day, unless that would leave "now" off-screen
@@ -133,6 +141,38 @@ export function TimelineView() {
     if (isToday && now > target + visible - H) target = now - visible + H;
     if (isToday && now < target) target = now - 0.5 * H;
     el.scrollLeft = Math.max(0, X(target) - 8);
+  });
+
+  // the zoom bar sets hours-on-screen and the first visible hour together; apply the scroll after the re-render
+  const pendingScroll = useRef<number | null>(null);
+  const [scrollX, setScrollX] = useState(0);
+  const setZoom = (vis: number, firstHour: number) => {
+    const v = Math.max(minVis, Math.min(24, vis));
+    const f = Math.max(0, Math.min(24 - v, firstHour));
+    pendingScroll.current = f;
+    setZoomH(v);
+    try { localStorage.setItem(ZOOM_KEY, String(Math.round(v * 100) / 100)); } catch { /* ignore */ }
+    if (Math.abs(v - visH) < 0.001 && scrollRef.current) { scrollRef.current.scrollLeft = f * hourW; pendingScroll.current = null; }
+  };
+  useLayoutEffect(() => {
+    if (pendingScroll.current == null || !scrollRef.current) return;
+    scrollRef.current.scrollLeft = pendingScroll.current * hourW;
+    pendingScroll.current = null;
+  });
+  // Ctrl / ⌘ + wheel (or a trackpad pinch) zooms around the pointer
+  useEffect(() => {
+    const el = scrollRef.current; if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const px = Math.max(0, e.clientX - r.left - labelW);
+      const atHour = (el.scrollLeft + px) / hourW;
+      const v = Math.max(minVis, Math.min(24, visH * Math.exp(e.deltaY * 0.0025)));
+      setZoom(v, atHour - (px / viewW) * v);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
   });
 
   // ---------- summary ----------
@@ -324,7 +364,7 @@ export function TimelineView() {
 
         {/* the timeline */}
         <div ref={wrapRef} className="tl card" style={{ '--hw': hourW + 'px', '--label-w': labelW + 'px' } as React.CSSProperties}>
-          <div className="tl-scroll" ref={scrollRef}>
+          <div className="tl-scroll" ref={scrollRef} onScroll={e => setScrollX((e.currentTarget as HTMLDivElement).scrollLeft)}>
             <div className="tl-grid" style={{ width: labelW + laneW }}>
               <div className="tl-head">
                 <div className="tl-corner t-bs c-muted">{rows.length ? `${rows.length} ${rows.length === 1 ? 'item' : 'items'}` : 'No items'}</div>
@@ -333,8 +373,8 @@ export function TimelineView() {
                     const h = startH + i;
                     const worked = sum.perHour[h] ?? 0;
                     return (
-                      <div key={h} className="tl-hour" style={{ width: hourW }} data-tip={mode !== 'plan' && worked > 0 ? `${fmtMin(worked / MIN)} worked ${hourLabel(h)}–${hourLabel(h + 1)}` : undefined}>
-                        <span className="t-bs">{hourLabel(h)}</span>
+                      <div key={h} className={cx('tl-hour', hourW < 40 && 'tight')} style={{ width: hourW }} data-tip={mode !== 'plan' && worked > 0 ? `${fmtMin(worked / MIN)} worked ${hourLabel(h)}–${hourLabel(h + 1)}` : hourW < 40 ? hourLabel(h) : undefined}>
+                        <span className="t-bs">{h % labelEvery === 0 ? hourLabel(h) : '\u00a0'}</span>
                         {mode !== 'plan' && <span className="tl-heat"><i style={{ width: `${Math.min(100, (worked / H) * 100)}%` }} /></span>}
                       </div>
                     );
@@ -380,6 +420,8 @@ export function TimelineView() {
               </div>
             </div>
           </div>
+          <ZoomBar labelW={labelW} visH={visH} firstH={scrollX / hourW} minVis={minVis} fitHours={fitHours} onChange={setZoom}
+            onScrollTo={f => { if (scrollRef.current) scrollRef.current.scrollLeft = f * hourW; }} />
         </div>
       </div>
 
@@ -555,5 +597,54 @@ function BlockEditor({ day, anchor, block, start, end, onClose }: {
         </div>
       </div>
     </Popover>
+  );
+}
+
+/** Under the timeline: a scrollbar that also zooms, like Premiere Pro's. Drag the middle to move through the day,
+ *  drag either round end to show more or fewer hours, double-click to go back to the work day, click the track to jump. */
+function ZoomBar({ labelW, visH, firstH, minVis, fitHours, onChange, onScrollTo }: {
+  labelW: number; visH: number; firstH: number; minVis: number; fitHours: number;
+  onChange: (vis: number, first: number) => void; onScrollTo: (first: number) => void;
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ kind: 'move' | 'l' | 'r'; x0: number; f0: number; v0: number; w: number } | null>(null);
+  const f = Math.max(0, Math.min(24 - visH, firstH));
+  const down = (kind: 'move' | 'l' | 'r') => (e: React.PointerEvent) => {
+    e.stopPropagation(); e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    drag.current = { kind, x0: e.clientX, f0: f, v0: visH, w: trackRef.current?.clientWidth ?? 1 };
+    document.body.classList.add('zooming');
+  };
+  const move = (e: React.PointerEvent) => {
+    const d = drag.current; if (!d) return;
+    const dh = ((e.clientX - d.x0) / d.w) * 24;
+    if (d.kind === 'move') onScrollTo(Math.max(0, Math.min(24 - d.v0, d.f0 + dh)));
+    else if (d.kind === 'l') { const end = d.f0 + d.v0; const start = Math.max(0, Math.min(end - minVis, d.f0 + dh)); onChange(end - start, start); }
+    else { const end = Math.min(24, Math.max(d.f0 + minVis, d.f0 + d.v0 + dh)); onChange(end - d.f0, d.f0); }
+  };
+  const up = () => { drag.current = null; document.body.classList.remove('zooming'); };
+  const jump = (e: React.MouseEvent) => {
+    const r = trackRef.current!.getBoundingClientRect();
+    const at = ((e.clientX - r.left) / r.width) * 24;
+    onScrollTo(Math.max(0, Math.min(24 - visH, at - visH / 2)));
+  };
+  const step = (dv: number) => { const c = f + visH / 2; const v = Math.max(minVis, Math.min(24, visH + dv)); onChange(v, c - v / 2); };
+  return (
+    <div className="tl-zoom" style={{ paddingLeft: labelW }}>
+      <div className="tl-zoom-btns">
+        <IBtn sm icon="remove" label="Zoom out (show more hours)" disabled={visH >= 24} onClick={() => step(Math.max(1, visH * 0.4))} />
+        <IBtn sm icon="add" label="Zoom in (show fewer hours)" disabled={visH <= minVis} onClick={() => step(-Math.max(0.5, visH * 0.3))} />
+      </div>
+      <div ref={trackRef} className="tl-zoom-track" onClick={jump}>
+        <div className="tl-zoom-thumb" style={{ left: `${(f / 24) * 100}%`, width: `${(visH / 24) * 100}%` }}
+          role="scrollbar" aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={24} aria-valuenow={Math.round(f)} aria-label="Scroll and zoom the timeline"
+          data-tip={`${visH >= 23.9 ? 'Whole day' : `${Math.round(visH * 10) / 10} hours`} · drag the ends to zoom · double-click for the work day`}
+          onClick={e => e.stopPropagation()} onDoubleClick={() => onChange(fitHours, Math.max(0, f))}
+          onPointerDown={down('move')} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+          <span className="end l" onPointerDown={down('l')} onPointerMove={move} onPointerUp={up} onPointerCancel={up} aria-label="Drag to zoom (start)" />
+          <span className="end r" onPointerDown={down('r')} onPointerMove={move} onPointerUp={up} onPointerCancel={up} aria-label="Drag to zoom (end)" />
+        </div>
+      </div>
+    </div>
   );
 }

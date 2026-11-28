@@ -197,6 +197,7 @@ export function NavDrawer() {
   const reflect = needsReflection(st.tasks).length;
   const items = [
     { to: '/my-day', label: 'My Day', icon: 'sun', on: 'sunFill', count: left },
+    { to: '/planner', label: 'Planner', icon: 'planner', on: 'plannerFill' },
     { to: '/projects', label: 'Projects', icon: 'folder', on: 'folderFill' },
     { to: '/journal', label: 'Journal', icon: 'book', on: 'bookFill', warn: reflect },
     { to: '/insights', label: 'Insights', icon: 'insights', on: 'insights' },

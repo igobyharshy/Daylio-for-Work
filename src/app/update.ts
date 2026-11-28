@@ -33,3 +33,27 @@ export function useAutoUpdate() {
     return () => { document.removeEventListener('visibilitychange', onVis); window.clearInterval(id); };
   }, []);
 }
+
+/** newest desktop app (desktop/package.json version). Bump both together when the desktop shell changes. */
+export const LATEST_DESKTOP = '1.1.0';
+const DESKTOP_DL = 'https://github.com/igobyharshy/Daylio-for-Work/releases/download/desktop/';
+const isNewerVersion = (a: string, b: string) => {
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) { if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0); }
+  return false;
+};
+/** The desktop app loads the live site, so most updates arrive by themselves. When the app's own shell changes
+ *  (new window behaviour, menus…), tell people once per version, with a download link. */
+export function useDesktopUpdateNudge(show: (msg: string, url: string) => void) {
+  useEffect(() => {
+    const m = navigator.userAgent.match(/OntrackDesktop(?:\/([\d.]+))?/);
+    if (!m) return;
+    const have = m[1] ?? '1.0.0';
+    if (!isNewerVersion(LATEST_DESKTOP, have)) return;
+    const key = 'ontrack-desktop-nudge-' + LATEST_DESKTOP;
+    try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch { /* ignore */ }
+    const file = /Mac/.test(navigator.platform) ? 'Ontrack.dmg' : /Linux/.test(navigator.platform) ? 'Ontrack.AppImage' : 'Ontrack-Setup.exe';
+    const t = setTimeout(() => show('A new version of the desktop app is ready (pop-out mini timer and more).', DESKTOP_DL + file), 4000);
+    return () => clearTimeout(t);
+  }, [show]);
+}

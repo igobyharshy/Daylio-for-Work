@@ -13,8 +13,9 @@ import { tagChipTone, tagDot } from '../lib/select';
 import { isMobileNow, isNative, useNotifPermission } from '../lib/native';
 import { fmtHHMM } from '../lib/time';
 import { TrackersSettings } from './trackers';
+import { ExperimentalSettings } from './interval';
 
-const TABS = [['work-day', 'Work day'], ['default-tags', 'Default tags'], ['trackers', 'Trackers'], ['statuses', 'Statuses'], ['notifications', 'Notifications'], ['account', 'Account'], ['appearance', 'Appearance']] as const;
+const TABS = [['work-day', 'Work day'], ['default-tags', 'Default tags'], ['trackers', 'Trackers'], ['statuses', 'Statuses'], ['notifications', 'Notifications'], ['account', 'Account'], ['experimental', 'Experimental'], ['appearance', 'Appearance']] as const;
 const CORE = ['Not started', 'In progress', 'Done'];
 
 export function SettingsPage() {
@@ -33,6 +34,7 @@ export function SettingsPage() {
       {tab === 'statuses' && <Statuses />}
       {tab === 'notifications' && <Notifications />}
       {tab === 'account' && <Account />}
+      {tab === 'experimental' && <ExperimentalSettings Card={Card} Row={Row} />}
     </>
   );
 }

@@ -12,6 +12,8 @@ import { isNative, useIsMobile } from './lib/native';
 import { Engine } from './app/engine';
 import { SignIn } from './app/SignIn';
 import { MyDayPage } from './features/myday';
+import { PlannerPage } from './features/planner';
+import { IntervalJournalHost } from './features/interval';
 import { ProjectPage, ProjectsPage, NewProjectDialog } from './features/projects';
 import { DayPanel, JournalPage, ReviewPage, WhatHappenedDialog } from './features/journal';
 import { EstimateFirstHost } from './features/tasks';
@@ -20,8 +22,9 @@ import { PasswordDialog, SettingsPage } from './features/settings';
 import { TaskDrawer } from './features/drawer';
 import { MiniTimerProvider } from './features/mini';
 import { OnboardingGate } from './features/onboarding';
-import { useAutoUpdate } from './app/update';
+import { useAutoUpdate, useDesktopUpdateNudge } from './app/update';
 import { useUndoKeys } from './app/undo';
+import { useToast } from './ui/Toast';
 
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -77,6 +80,9 @@ function Shell() {
   useApplyAccent(st.settings.accent ?? 'purple');
   useAutoUpdate();
   useUndoKeys();
+  const toast = useToast();
+  const nudge = useCallback((msg: string, url: string) => toast.show(msg, { icon: 'info', duration: 15000, action: { label: 'Download', onClick: () => window.open(url, '_blank') } }), [toast]);
+  useDesktopUpdateNudge(nudge);
   useEffect(() => { mainRef.current?.scrollTo(0, 0); }, [loc.pathname]);
   // close the side sheets when the page changes
   useEffect(() => { ui.closeSheetsIfStale(); }, [loc.pathname]); // eslint-disable-line
@@ -93,6 +99,7 @@ function Shell() {
             <Routes>
               <Route path="/" element={<Navigate to="/my-day" replace />} />
               <Route path="/my-day" element={<MyDayPage />} />
+              <Route path="/planner" element={<PlannerPage />} />
               <Route path="/projects" element={<ProjectsPage />} />
               <Route path="/projects/:id" element={<ProjectPage />} />
               <Route path="/journal" element={<JournalPage />} />
@@ -116,6 +123,7 @@ function Shell() {
       {wh && <WhatHappenedDialog t={wh} onClose={() => ui.openWhatHappened(null)} />}
       {ui.newProject && <NewProjectDialog onClose={() => ui.setNewProject(false)} />}
       {st.loaded && <OnboardingGate />}
+      {st.loaded && <IntervalJournalHost />}
     </div>
   );
 }

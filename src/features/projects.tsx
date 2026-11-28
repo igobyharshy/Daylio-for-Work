@@ -6,6 +6,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useStore } from '../lib/store';
 import { useUI } from '../app/ui';
 import type { Cover, Project } from '../lib/types';
+import { ProjectCalendar } from './planner';
 import { Icon } from '../ui/Icon';
 import { Btn, Chip, Confirm, Dialog, Field, IBtn, Lin, MenuList, Pill, Popover, Ring, Seg, Switch, Tag, cx, useAnchor, Empty } from '../ui/kit';
 import { Calendar, TimeInput } from '../ui/pickers';
@@ -421,6 +422,7 @@ function ProjectBoard({ list, acts }: { list: Project[]; acts: ReturnType<typeof
 }
 
 // ---------- Project page (F09 / F10 / G19 / G20 / G02 / G05 / E33 / E35) ----------
+type PView = 'list' | 'board' | 'calendar';
 export function ProjectPage() {
   const { id } = useParams();
   const st = useStore();
@@ -429,12 +431,12 @@ export function ProjectPage() {
   const p = st.projectById(id);
   const [filter, setFilter] = useState<TaskFilter>(EMPTY_FILTER);
   // list / board is remembered per project
-  const [view, setViewS] = useState<'list' | 'board'>(() => { try { return (localStorage.getItem(`ot-pview-${id}`) as 'list' | 'board') || 'list'; } catch { return 'list'; } });
-  const setView = (v: 'list' | 'board') => { setViewS(v); try { localStorage.setItem(`ot-pview-${id}`, v); } catch { /* ignore */ } };
+  const [view, setViewS] = useState<PView>(() => { try { return (localStorage.getItem(`ot-pview-${id}`) as PView) || 'list'; } catch { return 'list'; } });
+  const setView = (v: PView) => { setViewS(v); try { localStorage.setItem(`ot-pview-${id}`, v); } catch { /* ignore */ } };
   const [name, setName] = useState(p?.name ?? '');
   const sa = useAnchor(), da = useAnchor(), ea = useAnchor(), ca = useAnchor();
   useEffect(() => setName(p?.name ?? ''), [p?.id, p?.name]);
-  useEffect(() => { try { setViewS((localStorage.getItem(`ot-pview-${id}`) as 'list' | 'board') || 'list'); } catch { /* ignore */ } setFilter(EMPTY_FILTER); }, [id]);
+  useEffect(() => { try { setViewS((localStorage.getItem(`ot-pview-${id}`) as PView) || 'list'); } catch { /* ignore */ } setFilter(EMPTY_FILTER); }, [id]);
   const all = useMemo(() => st.tasks.filter(t => t.projectId === id && t.status !== 'Archived'), [st.tasks, id]);
   const phone = useIsMobile();
   if (!p) return <Empty icon="folder" title="Project not found" body="It may have been deleted on another device." action={<Btn kind="tonal" onClick={() => nav('/projects')}>All projects</Btn>} />;
@@ -474,7 +476,7 @@ export function ProjectPage() {
                 </div>}
             <span style={{ width: 1, height: 32, background: 'var(--outline-variant)' }} />
             <FilterButton value={filter} onChange={setFilter} showMyDay />
-            <Seg value={view} onChange={setView} items={[{ value: 'list', icon: 'list', tip: 'List' }, { value: 'board', icon: 'board', tip: 'Board' }]} />
+            <Seg value={view} onChange={setView} items={[{ value: 'list', icon: 'list', tip: 'List' }, { value: 'board', icon: 'board', tip: 'Board' }, { value: 'calendar', icon: 'planner', tip: 'Calendar' }]} />
             {!phone && <ProjectMore p={p} acts={acts} />}
           </div>
         </div>
@@ -498,6 +500,7 @@ export function ProjectPage() {
 
       {all.length === 0
         ? <Empty icon="checklist" title="No tasks yet" body={p.archived ? 'Unarchive the project to add tasks.' : 'Add one below.'} />
+        : view === 'calendar' ? <ProjectCalendar projectId={p.id} tasks={tasks} />
         : view === 'board' ? <TaskBoard tasks={tasks} showProject={false} /> : <TaskGroups tasks={tasks} showProject={false} showSun scope={`p-${p.id}`} />}
       <div className="grow" />
       {!p.archived && <div className="bottom-bar"><AddTaskBar projectId={p.id} label={`Add a task to ${p.name}`} inMyDay={false} /></div>}

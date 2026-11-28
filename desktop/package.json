@@ -1,7 +1,7 @@
 {
   "name": "ontrack-desktop",
   "productName": "Ontrack",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Ontrack for Windows and Mac: track how long work takes, against your estimate.",
   "author": "Harshy",
   "main": "main.js",

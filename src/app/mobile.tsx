@@ -48,6 +48,7 @@ export function BottomNav() {
   const reflect = needsReflection(st.tasks).length;
   const items = [
     { to: '/my-day', label: 'My Day', icon: 'sun', on: 'sunFill', badge: left },
+    { to: '/planner', label: 'Planner', icon: 'planner', on: 'plannerFill', badge: 0 },
     { to: '/projects', label: 'Projects', icon: 'folder', on: 'folderFill', badge: 0 },
     { to: '/journal', label: 'Journal', icon: 'book', on: 'bookFill', badge: reflect },
     { to: '/insights', label: 'Insights', icon: 'insights', on: 'insights', badge: 0 },
@@ -136,6 +137,8 @@ export function NativeBridge() {
     const esc = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     const back = CapApp.addListener('backButton', ({ canGoBack }) => {
       const { ui: u, mini: m, nav: n, path } = ref.current;
+      // an Interval journal check-in is open: back does nothing (strict mode keeps you there; otherwise use its buttons)
+      if (document.body.classList.contains('ij-open')) return;
       if (m.focusOpen) { m.closeFocus(); return; }
       if (document.querySelector('.ob') && !document.querySelector('.popover, .scrim')) { window.dispatchEvent(new Event('ot-back')); return; }
       const coach = document.querySelector<HTMLElement>('.coach');

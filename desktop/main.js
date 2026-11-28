@@ -36,7 +36,7 @@ function createWindow() {
   ['resize', 'move', 'close'].forEach(ev => win.on(ev, saveState));
 
   const wc = win.webContents;
-  wc.setUserAgent(wc.getUserAgent() + ' OntrackDesktop');
+  wc.setUserAgent(wc.getUserAgent() + ' OntrackDesktop/' + app.getVersion());
   win.loadURL(HOME);
   // test hook: save a screenshot after load, then quit (used by CI / local checks only)
   if (process.env.ONTRACK_SHOT) wc.once('did-finish-load', () => setTimeout(async () => {
@@ -46,10 +46,24 @@ function createWindow() {
   }, 3500));
 
   // links to other sites open in the normal browser; Ontrack's own pages stay here
-  wc.setWindowOpenHandler(({ url }) => {
+  wc.setWindowOpenHandler(({ url, frameName }) => {
+    // the pop-out mini timer: a small window that stays on top of everything
+    if (frameName === 'ontrack-mini' && (url === 'about:blank' || url === '')) return {
+      action: 'allow',
+      overrideBrowserWindowOptions: {
+        width: 240, height: 240, minWidth: 160, minHeight: 160, title: 'Ontrack timer', alwaysOnTop: true, autoHideMenuBar: true,
+        minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: false, backgroundColor: '#fffbfe',
+        icon: path.join(__dirname, 'build', 'icon.png'), webPreferences: { spellcheck: false },
+      },
+    };
     if (own(url)) { win.loadURL(url); return { action: 'deny' }; }
     if (/^(https?|mailto):/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
+  });
+  wc.on('did-create-window', child => {
+    child.setAlwaysOnTop(true, 'floating');
+    child.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    child.setMenuBarVisibility(false);
   });
   wc.on('will-navigate', (e, url) => { if (!own(url) && !url.startsWith('file:')) { e.preventDefault(); if (/^(https?|mailto):/.test(url)) shell.openExternal(url); } });
   // no internet: a friendly page that retries

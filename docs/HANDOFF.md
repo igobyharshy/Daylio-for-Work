@@ -215,6 +215,39 @@ Phone layout below 720 px (bottom nav, mini player, focus timer, bottom sheets) 
 - **Sideways drag on a phone row** slides its details line (`useDetailScroll` in tasks.tsx) instead of
   swipe-to-finish / swipe-to-tomorrow (removed at Harshy's request; finish = the circle, tomorrow = the ⋮ menu).
 
+## 4f. Planner, project calendar, timeline zoom, Interval journal, desktop mini timer (28 Nov night)
+- **Planner** (`/planner`, nav between My Day and Projects; `src/features/planner.tsx`). Tasks or Projects × Week /
+  Month / Quarter / Year. A task's planned day IS its My Day date (`myDayDate`), so planning Wednesday puts it in
+  My Day on Wednesday. New column **`tasks.plan_end`** (date, null = one day) spreads a task over days
+  (migration `20261128160000_task_plan_end.sql`, applied to test then prod after snapshot #3). Drop zones:
+  `d:<day>` exact day (keeps the span), `w:<monday>` / `m:<1st>` = that week/month (its first day, or today),
+  `tray` = take off the plan. Projects mode = bars from `startDate` to `dueDate`: drag to move, ends to resize,
+  drag across an empty row (phone: tap) to give dates; dots = that project's tasks planned on those days.
+  Phone: week is a day list (opens on today), month is a dot calendar + the chosen day's list, "Plan tasks from
+  your projects" sheet with a calendar button per task (pick a day) or long-press drag.
+- **Project page → Calendar** view (`ProjectCalendar`): the month with the project's planned tasks, its
+  not-planned list beside it (drag onto a day), and "due this month, not planned yet".
+- **Timeline zoom bar** (`ZoomBar` in timeline.tsx): Premiere-style. Drag the thumb to scroll, its round ends to
+  zoom (2 h … whole day; phone 1.5 h), −/+ buttons, Ctrl/⌘+wheel, double-click = back to the work day.
+  Remembered per device (`localStorage ontrack-tl-zoom`). The native scrollbar is hidden.
+- **Settings → Experimental → Interval journal** (`src/features/interval.tsx`, `src/lib/interval.ts`,
+  settings `experimental.intervalJournal`, read with `ijConfig()`; off by default so friends never see it).
+  Every N hours between two times, or set times, on chosen days. Notification or Alarm. The check-in screen:
+  headline + your questions (title, hint, min words, required; drag to reorder) + optional/required extras
+  (today's check-in, why tasks ran over/past due, a mistake). Each answer = one journal entry tagged
+  "Interval" at the check-in time; over-runs save as reflections, mistakes with the Mistake tag.
+  - Web/desktop/old APK: in-app prompt while Ontrack is open (+ desktop notification), dedup by entry time.
+  - Android app (new plugin `IntervalAlarm`, `android/.../interval/`): AlarmManager (setAlarmClock for alarm
+    style), receiver re-arms after reboot/time change, foreground service rings (alarm sound, vibration) and opens
+    the check-in full-screen over the lock screen. **Strict**: no skip/snooze; Home/recents/leaving → it rings
+    again and comes back (needs "Display over other apps"); immersive mode; back button ignored. Studied from
+    Alarmy (exact alarm + ring service + full-screen activity + overlay) and Gatekeeper (accessibility guard).
+    Not done yet: blocking the power menu / Settings (needs an accessibility service, Gatekeeper-style).
+- **Desktop app 1.1.0**: the pop-out mini timer opens as a small always-on-top window (Electron has no Document
+  PiP). The web app nudges older desktop installs once to download the new version (`LATEST_DESKTOP` in update.ts —
+  bump it together with desktop/package.json).
+- Tests: `tools/ui-test/planner.mjs`, `zoom.mjs`, `interval.mjs`.
+
 ## 5. How to work on a change (the routine)
 1. **Get the code.** If the repo isn't in the session, attach `igobyharshy/Daylio-for-Work` with push access, clone it, then run `npm ci`.
 2. **Make the change.** Keep to M3 tokens in `tokens.css`, and to existing components and patterns. Don't add new screens or flows beyond what Harshy asks for without checking with him.

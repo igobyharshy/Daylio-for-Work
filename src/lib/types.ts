@@ -84,6 +84,8 @@ export interface Task {
   createdAt: string;
   /** null = doesn't repeat */
   repeat: Repeat | null;
+  /** Planner: last planned day when a task is spread over a few days (myDayDate is the first). null = one day */
+  planEnd: string | null;
 }
 
 export interface Entry {
@@ -158,6 +160,8 @@ export interface Settings {
   rowDetails?: 'hover' | 'always';
   /** phone rows: which details sit on the one quiet line under the title, in this order */
   rowFields?: RowFieldPref[];
+  /** Settings → Experimental: personal features that go beyond time tracking. Read with ijConfig(). */
+  experimental?: { intervalJournal?: Partial<IntervalJournal> };
   /** timers count down from the estimate (default) or up towards it */
   timerDirection?: 'down' | 'up';
   /** Timeline: show the plan, what actually happened, or both */
@@ -188,6 +192,46 @@ export const DEFAULT_ROW_FIELDS: RowFieldPref[] = [
 export function rowFields(s: Pick<Settings, 'rowFields'>): RowFieldPref[] {
   const saved = (s.rowFields ?? []).filter(f => DEFAULT_ROW_FIELDS.some(d => d.id === f.id));
   return [...saved, ...DEFAULT_ROW_FIELDS.filter(d => !saved.some(f => f.id === d.id))];
+}
+
+/** Interval journal (the "alarm clock method"): every hour or at set times, write what you did and what's next. */
+export type ExtraMode = 'off' | 'ask' | 'must';
+export interface IJField { id: string; title: string; prompt: string; minWords: number; required: boolean }
+export interface IntervalJournal {
+  on: boolean;
+  /** minutes between check-ins; 0 = at the set times */
+  every: number;
+  from: string; // HH:MM, first check-in of the day
+  to: string;   // HH:MM, last one
+  times: string[]; // HH:MM, when every = 0
+  days: number[]; // 0 = Monday … 6 = Sunday
+  /** notify: a notification. alarm (Android app): rings, fills the screen */
+  style: 'notify' | 'alarm';
+  /** alarm: can't leave the check-in until it's done */
+  strict: boolean;
+  sound: boolean;
+  vibrate: boolean;
+  headline: string;
+  fields: IJField[];
+  checkin: ExtraMode;
+  overRun: ExtraMode;
+  mistake: ExtraMode;
+  /** journal tag the answers are saved with */
+  tag: string;
+}
+export const DEFAULT_IJ: IntervalJournal = {
+  on: false, every: 60, from: '08:00', to: '22:00', times: ['13:00', '17:00', '21:00'], days: [0, 1, 2, 3, 4, 5, 6],
+  style: 'notify', strict: false, sound: true, vibrate: true,
+  headline: 'Time to check in',
+  fields: [
+    { id: 'did', title: 'What did you do this hour?', prompt: 'Be honest. Drifted? Say so.', minWords: 10, required: true },
+    { id: 'next', title: 'What will you do next hour?', prompt: 'One clear thing.', minWords: 5, required: true },
+  ],
+  checkin: 'ask', overRun: 'ask', mistake: 'ask', tag: 'Interval',
+};
+export function ijConfig(s: Pick<Settings, 'experimental'>): IntervalJournal {
+  const v = s.experimental?.intervalJournal ?? {};
+  return { ...DEFAULT_IJ, ...v, fields: v.fields?.length ? v.fields : DEFAULT_IJ.fields, days: v.days ?? DEFAULT_IJ.days, times: v.times ?? DEFAULT_IJ.times };
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -221,6 +265,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   myDayView: 'list',
   rowFields: DEFAULT_ROW_FIELDS,
+  experimental: { intervalJournal: { on: false } },
   projectsView: 'list',
   journalView: 'calendar',
   trackers: DEFAULT_TRACKERS,

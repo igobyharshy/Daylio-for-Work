@@ -21,7 +21,9 @@ declare global { interface Window { documentPictureInPicture?: { requestWindow: 
 export function MiniTimerProvider({ children }: { children: ReactNode }) {
   const [win, setWin] = useState<Window | null>(null);
   const toast = useToast();
-  const supported = typeof window !== 'undefined' && 'documentPictureInPicture' in window;
+  // the desktop app (Electron) has no Document Picture-in-Picture: it opens a small always-on-top window instead
+  const desktopApp = typeof navigator !== 'undefined' && /OntrackDesktop/.test(navigator.userAgent);
+  const supported = typeof window !== 'undefined' && ('documentPictureInPicture' in window || desktopApp);
   const [focusOpen, setFocus] = useState(false);
   const openFocus = useCallback(() => setFocus(true), []);
   const closeFocus = useCallback(() => setFocus(false), []);
@@ -31,7 +33,11 @@ export function MiniTimerProvider({ children }: { children: ReactNode }) {
     if (!supported) { toast.show('The pop-out mini timer needs Chrome or Edge.', { icon: 'info' }); return; }
     if (win) { win.focus(); return; }
     try {
-      const w = await window.documentPictureInPicture!.requestWindow({ width: 240, height: 240 });
+      let w: Window | null = null;
+      if (!desktopApp) w = await window.documentPictureInPicture!.requestWindow({ width: 240, height: 240 }).catch(() => null);
+      // desktop app (and the rare browser where PiP fails): a small popup window, same page, kept on top by the app
+      if (!w) w = window.open('about:blank', 'ontrack-mini', 'popup,width=240,height=240');
+      if (!w) throw new Error('blocked');
       // copy the app's CSS straight into the window (instant, no network); fall back to the link if a sheet can't be read
       [...document.styleSheets].forEach(sheet => {
         try {
@@ -45,9 +51,11 @@ export function MiniTimerProvider({ children }: { children: ReactNode }) {
       w.document.body.style.margin = '0';
       w.document.title = 'Ontrack timer';
       w.addEventListener('pagehide', () => setWin(null));
+      // popups don't always fire pagehide when closed from the title bar
+      const poll = window.setInterval(() => { if (w!.closed) { window.clearInterval(poll); setWin(null); } }, 700);
       setWin(w);
     } catch { toast.show('Couldn’t open the mini timer.', { icon: 'warn' }); }
-  }, [supported, win, toast]);
+  }, [supported, desktopApp, win, toast]);
   const close = useCallback(() => { win?.close(); setWin(null); }, [win]);
   // keep the pop-out window on the same light/dark theme as the app
   useEffect(() => {
