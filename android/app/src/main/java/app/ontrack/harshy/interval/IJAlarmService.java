@@ -29,7 +29,7 @@ import androidx.core.app.NotificationCompat;
  * and, in strict mode, brings it straight back and rings again whenever you leave it before it's done.
  */
 public class IJAlarmService extends Service {
-    static final String ACTION_RING = "ring", ACTION_STOP_SOUND = "stop_sound", ACTION_LEFT = "left", ACTION_FINISH = "finish";
+    static final String ACTION_RING = "ring", ACTION_RING_AGAIN = "ring_again", ACTION_STOP_SOUND = "stop_sound", ACTION_LEFT = "left", ACTION_FINISH = "finish";
     static final String CH_ALARM = "ij_alarm";
     static final int NOTIF_ID = 4721;
 
@@ -51,8 +51,13 @@ public class IJAlarmService extends Service {
                 IJStore.setRinging(this, false);
                 break;
             case ACTION_LEFT:
-                // strict: you left before it was done. Ring again and bring it back.
-                if (IJStore.locked(this)) { IJStore.setRinging(this, true); ring(); showCheckin(slot, 350); }
+                // strict: you left before it was done. Bring it straight back, quietly
+                // (it only rings again after you stop writing three times, see the web check-in).
+                if (IJStore.locked(this)) showCheckin(slot, 350);
+                break;
+            case ACTION_RING_AGAIN:
+                IJStore.setRinging(this, true);
+                ring();
                 break;
             case ACTION_FINISH:
                 silence();
@@ -145,8 +150,8 @@ public class IJAlarmService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        // swiped away from recents while a strict check-in waits: bring it back
-        if (IJStore.locked(this)) { ring(); showCheckin(IJStore.pendingSlot(this), 500); }
+        // swiped away from recents while a strict check-in waits: bring it back (quietly)
+        if (IJStore.locked(this)) showCheckin(IJStore.pendingSlot(this), 500);
         super.onTaskRemoved(rootIntent);
     }
 

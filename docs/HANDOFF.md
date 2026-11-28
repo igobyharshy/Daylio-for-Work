@@ -248,6 +248,23 @@ Phone layout below 720 px (bottom nav, mini player, focus timer, bottom sheets) 
   bump it together with desktop/package.json).
 - Tests: `tools/ui-test/planner.mjs`, `zoom.mjs`, `interval.mjs`.
 
+## 4g. Full width + Interval journal redo (28 Nov, late)
+- **No max-width on PC** (Harshy): `.content` and `.bottom-bar` use the full window on every page (it was only the
+  timeline before). Planner's week now fits.
+- **Interval journal settings rebuilt**: groups with the title on the left and the controls on the right (one
+  column on phones). Repeat is a dropdown (30 min / 1 h / 2 h / 3 h / set times); check-ins follow the start
+  time (start 8:15 → 8:15, 9:15…) and every time of the day is listed. Set times: "Add a time" adds a chip
+  you can edit straight away (no separate Add step). Notification / Alarm as two cards. Questions are one row
+  each (question · minimum words · required · delete, drag handle); the hint box is gone. "Also ask" uses
+  dropdowns (Don't ask / Ask / Required). Turning on strict asks for "Display over other apps" right away.
+- **Check-in**: one big Save. It looks disabled until everything's written, but tapping it says what's missing,
+  scrolls to it and shakes it. No "Still to write" line; no "Done, let me go".
+- **Inactivity (alarm style)**: a bar drains at the top while you don't type (`idleSec`, default 1 min). When it
+  runs out you're back on the alarm screen: the 1st and 2nd time quietly ("Still with me?"), the 3rd time it
+  rings (`IntervalAlarm.ring()`) and keeps ringing while you write until you save. Leaving the app in strict
+  mode brings you back **silently** (native ACTION_LEFT no longer rings).
+- Test: `tools/ui-test/interval.mjs` (sets `window.__ijIdleMs` to test the three strikes quickly).
+
 ## 5. How to work on a change (the routine)
 1. **Get the code.** If the repo isn't in the session, attach `igobyharshy/Daylio-for-Work` with push access, clone it, then run `npm ci`.
 2. **Make the change.** Keep to M3 tokens in `tokens.css`, and to existing components and patterns. Don't add new screens or flows beyond what Harshy asks for without checking with him.

@@ -209,6 +209,8 @@ export interface IntervalJournal {
   style: 'notify' | 'alarm';
   /** alarm: can't leave the check-in until it's done */
   strict: boolean;
+  /** alarm: seconds without typing before it goes back to the alarm screen */
+  idleSec: number;
   sound: boolean;
   vibrate: boolean;
   headline: string;
@@ -221,7 +223,7 @@ export interface IntervalJournal {
 }
 export const DEFAULT_IJ: IntervalJournal = {
   on: false, every: 60, from: '08:00', to: '22:00', times: ['13:00', '17:00', '21:00'], days: [0, 1, 2, 3, 4, 5, 6],
-  style: 'notify', strict: false, sound: true, vibrate: true,
+  style: 'notify', strict: false, idleSec: 60, sound: true, vibrate: true,
   headline: 'Time to check in',
   fields: [
     { id: 'did', title: 'What did you do this hour?', prompt: 'Be honest. Drifted? Say so.', minWords: 10, required: true },

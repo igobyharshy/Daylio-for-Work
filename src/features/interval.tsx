@@ -4,17 +4,17 @@
 // - Alarm style (Android app): rings, fills the screen even when locked; strict mode keeps you on the check-in
 //   until the required answers are written (see android/.../interval/ for how leaving is prevented).
 // Answers are saved as journal entries tagged with the configured tag, one per field, at the check-in time.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '../lib/store';
-import { ijConfig, DEFAULT_IJ, type ExtraMode, type IJField, type IntervalJournal } from '../lib/types';
-import { ijLatest, ijNext, ijSlots, slotLabel, wordCount } from '../lib/interval';
+import { ijConfig, type ExtraMode, type IJField, type IntervalJournal } from '../lib/types';
+import { fromMin as fromMinutes, ijLatest, ijNext, ijSlots, slotLabel, wordCount } from '../lib/interval';
 import { IntervalAlarm, nativeIJ, type IJPermissionKind, type IJPermissions } from '../lib/ijnative';
 import { needsReflection } from '../lib/select';
 import { checkinTrackers } from '../lib/trackers';
 import { isDone, isOverdue, todayISO, uid, WEEKDAY_SHORT } from '../lib/time';
 import type { Task } from '../lib/types';
-import { Btn, IBtn, Seg, Switch, cx } from '../ui/kit';
+import { Btn, IBtn, MenuList, Popover, Switch, cx } from '../ui/kit';
 import { Icon } from '../ui/Icon';
 import { TimeInput } from '../ui/pickers';
 import { useToast } from '../ui/Toast';
@@ -93,22 +93,28 @@ export function IntervalJournalHost() {
   return createPortal(<IntervalCheckin a={active} c={c} onDone={() => setActive(null)} onLater={() => later(active)} />, document.body);
 }
 
-/** The check-in: (alarm) "I'm here" stops the ringing, then the questions. Saves to the journal. */
+/** The check-in.
+ *  Alarm style: rings until "I'm here". While you write, a bar at the top drains when you stop typing; when it runs
+ *  out you're back on the "I'm here" screen. The first two times that's silent; the third time it rings and keeps
+ *  ringing until you save. Leaving the app (strict) brings you straight back, silently. */
 function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJournal; onDone: () => void; onLater: () => void }) {
   const st = useStore();
   const toast = useToast();
-  const native = nativeIJ();
-  const [ringing, setRinging] = useState(a.ringing && a.style === 'alarm');
+  const native = nativeIJ() && !a.preview;
+  const alarm = a.style === 'alarm';
+  const [phase, setPhase] = useState<'ring' | 'form'>(alarm ? 'ring' : 'form');
+  const [strikes, setStrikes] = useState(0);
+  const loud = strikes >= 3;
   const [vals, setVals] = useState<Record<string, string>>({});
   const [why, setWhy] = useState<Record<string, string>>({});
   const [mistake, setMistake] = useState('');
   const [checkinOpen, setCheckinOpen] = useState(false);
+  const [flash, setFlash] = useState<string | null>(null);
   const slotDate = new Date(a.slot);
   const today = todayISO();
   const trackers = checkinTrackers(st.settings.trackers);
   const ck = st.checkinFor(today);
   const needCheckin = c.checkin !== 'off' && trackers.length > 0 && !ck?.skipped && trackers.some(t => ck?.values[t.id] == null);
-  // tasks that ran over their estimate, or went past due today, without a note yet
   const over: Task[] = useMemo(() => {
     if (c.overRun === 'off') return [];
     const r = needsReflection(st.tasks);
@@ -117,33 +123,63 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
   }, [st.tasks, c.overRun]); // eslint-disable-line
   const lock = a.strict && !a.preview;
 
-  // keep the screen from scrolling behind; Esc only when you're allowed to leave
   useEffect(() => {
     document.body.classList.add('ij-open');
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !lock) close(); };
     window.addEventListener('keydown', k);
-    // Android back button: ignored while locked (the app's back handler checks this flag)
-    (window as any).__otCheckinLocked = lock;
-    return () => { document.body.classList.remove('ij-open'); window.removeEventListener('keydown', k); (window as any).__otCheckinLocked = false; };
+    return () => { document.body.classList.remove('ij-open'); window.removeEventListener('keydown', k); };
   }); // eslint-disable-line
 
-  const here = () => { setRinging(false); if (native && !a.preview) IntervalAlarm.stopRinging().catch(() => {}); };
-  const later = () => {
-    if (native && !a.preview) IntervalAlarm.later({ minutes: 10 }).catch(() => {});
-    onLater();
-  };
-  const close = () => { if (native && !a.preview) IntervalAlarm.complete({ slot: a.slot }).catch(() => {}); onDone(); };
+  // ----- inactivity bar (alarm style, while writing) -----
+  const idleMs = (window as unknown as { __ijIdleMs?: number }).__ijIdleMs ?? Math.max(15, c.idleSec || 60) * 1000; // __ijIdleMs: UI tests only
+  const lastAct = useRef(Date.now());
+  const [left, setLeft] = useState(1);
+  const poke = () => { lastAct.current = Date.now(); };
+  useEffect(() => {
+    if (!alarm || phase !== 'form') return;
+    lastAct.current = Date.now();
+    const id = window.setInterval(() => {
+      const f = 1 - (Date.now() - lastAct.current) / idleMs;
+      if (f <= 0) {
+        const n = strikes + 1;
+        setStrikes(n);
+        setPhase('ring');
+        if (n >= 3) { if (native) IntervalAlarm.ring().catch(() => {}); }
+        else try { navigator.vibrate?.([200, 120, 200]); } catch { /* ignore */ }
+      } else setLeft(f);
+    }, 200);
+    return () => window.clearInterval(id);
+  }, [alarm, phase, strikes, idleMs, native]);
 
-  const fieldOk = (f: IJField) => { const w = wordCount(vals[f.id] ?? ''); return f.required ? w >= Math.max(1, f.minWords) : !(vals[f.id] ?? '').trim() || w >= f.minWords; };
-  const whyOk = (t: Task) => c.overRun !== 'must' || wordCount(why[t.id] ?? '') >= 3;
-  const missing: string[] = [];
-  c.fields.forEach(f => { if (!fieldOk(f)) missing.push(f.title); });
-  over.forEach(t => { if (!whyOk(t)) missing.push(`why “${t.title}” ran over`); });
-  if (c.mistake === 'must' && wordCount(mistake) < 3) missing.push('the mistake');
-  if (c.checkin === 'must' && needCheckin) missing.push('today’s check-in');
+  const here = () => {
+    // the first ring stops when you say you're here; after the third lapse it rings until you're done
+    if (!loud && native) IntervalAlarm.stopRinging().catch(() => {});
+    setLeft(1); setPhase('form');
+  };
+  const later = () => { if (native) IntervalAlarm.later({ minutes: 10 }).catch(() => {}); onLater(); };
+  const close = () => { if (native) IntervalAlarm.complete({ slot: a.slot }).catch(() => {}); onDone(); };
+
+  // what's still missing, in order, with where to jump
+  const missing: { id: string; msg: string }[] = [];
+  c.fields.forEach(f => {
+    const w = wordCount(vals[f.id] ?? ''), need = f.required ? Math.max(1, f.minWords) : (vals[f.id] ?? '').trim() ? f.minWords : 0;
+    if (w < need) missing.push({ id: 'f-' + f.id, msg: w === 0 ? `Write something for “${f.title}”` : `${need - w} more word${need - w > 1 ? 's' : ''} for “${f.title}”` });
+  });
+  if (c.overRun === 'must') over.forEach(t => { if (wordCount(why[t.id] ?? '') < 3) missing.push({ id: 'o-' + t.id, msg: `Say why “${t.title}” ran over` }); });
+  if (c.mistake === 'must' && wordCount(mistake) < 3) missing.push({ id: 'mistake', msg: 'Write down the mistake' });
+  if (c.checkin === 'must' && needCheckin) missing.push({ id: 'checkin', msg: 'Do today’s check-in first' });
 
   const save = () => {
-    if (missing.length) return;
+    if (missing.length) {
+      const m = missing[0];
+      toast.show(m.msg, { icon: 'info', duration: 2600 });
+      setFlash(m.id); setTimeout(() => setFlash(null), 900);
+      const el = document.getElementById('ij-' + m.id);
+      el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      (el?.querySelector('textarea, button') as HTMLElement | null)?.focus();
+      poke();
+      return;
+    }
     if (!a.preview) {
       const whenAt = new Date(a.slot).toISOString();
       c.fields.forEach(f => { const v = (vals[f.id] ?? '').trim(); if (v) st.addEntry({ body: `${f.title}\n${v}`, tags: [c.tag], whenAt }); });
@@ -157,73 +193,71 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
       if (native) IntervalAlarm.complete({ slot: a.slot }).catch(() => {});
       localStorage.setItem(LAST_KEY, String(a.slot));
     }
-    toast.show(a.preview ? 'That’s how it looks. Nothing was saved.' : 'Saved to your journal. Back to it.', { icon: 'checkCircle', duration: 3500 });
+    toast.show(a.preview ? 'That’s how it looks. Nothing was saved.' : 'Saved to your journal. Back to it.', { icon: 'checkCircle', duration: 3000 });
     onDone();
   };
 
-  if (ringing) return (
-    <div className="ij ij-ring" role="alertdialog" aria-label={c.headline}>
+  if (phase === 'ring') return (
+    <div className={cx('ij ij-ring', strikes > 0 && !loud && 'quiet')} role="alertdialog" aria-label={c.headline}>
       <div className="ij-ring-pulse"><Icon name="alarmOn" size={56} /></div>
       <span className="ij-time tnum">{slotLabel(slotDate)}</span>
-      <span className="t-hs" style={{ textAlign: 'center' }}>{c.headline}</span>
-      <span className="t-bl c-muted" style={{ textAlign: 'center' }}>{c.fields[0]?.title}</span>
-      <button className="ij-here state" onClick={here}>I’m here</button>
-      {!lock && <Btn kind="text" onClick={later}>Remind me in 10 minutes</Btn>}
+      <span className="t-hs" style={{ textAlign: 'center' }}>{strikes === 0 ? c.headline : loud ? 'Ringing until you’re done' : 'Still with me?'}</span>
+      <span className="t-bl c-muted" style={{ textAlign: 'center', maxWidth: 340 }}>
+        {strikes === 0 ? c.fields[0]?.title : loud ? 'You stopped writing three times. It keeps ringing while you write, and stops when you save.' : `You stopped writing. ${3 - strikes === 1 ? 'Next time' : 'If it happens twice more'}, it rings until you’re done.`}
+      </span>
+      <button className="ij-here state" onClick={here}>{strikes === 0 ? 'I’m here' : 'Back to writing'}</button>
+      {!lock && strikes === 0 && <Btn kind="text" onClick={later}>Remind me in 10 minutes</Btn>}
       {a.preview && <span className="t-bs c-muted">Preview · nothing rings here</span>}
     </div>
   );
   return (
-    <div className="ij" role="dialog" aria-label={c.headline}>
+    <div className="ij" role="dialog" aria-label={c.headline} onKeyDown={poke} onInput={poke} onPointerDown={poke}>
+      {alarm && <div className="ij-idle" aria-hidden><i style={{ width: `${left * 100}%` }} className={cx(left < 0.3 && 'low')} /></div>}
       <div className="ij-form">
-        <div className="row gap-12">
-          <span className="ij-badge"><Icon name="book" /></span>
+        <header className="ij-head">
           <div className="col grow" style={{ minWidth: 0 }}>
             <span className="t-ls c-muted">{slotLabel(slotDate)} check-in{a.preview ? ' · preview' : ''}</span>
-            <span className="t-hs">{c.headline}</span>
+            <h1 className="t-hs">{c.headline}</h1>
           </div>
+          {!lock && !a.preview && <Btn kind="text" onClick={later}>In 10 min</Btn>}
           {!lock && <IBtn icon="close" label={a.preview ? 'Close preview' : 'Skip this one'} onClick={close} />}
-        </div>
+        </header>
+        {loud && <div className="ij-loud t-bm"><Icon name="alarmOn" size={18} />Ringing until you save.</div>}
+
         {c.fields.map((f, i) => {
           const w = wordCount(vals[f.id] ?? '');
-          const met = w >= f.minWords;
           return (
-            <label key={f.id} className="ij-field">
-              <span className="row gap-8"><span className="t-ts grow">{f.title}</span><span className="t-bs c-muted">{f.required ? 'Required' : 'Optional'}</span></span>
-              <textarea rows={3} autoFocus={i === 0} value={vals[f.id] ?? ''} placeholder={f.prompt} spellCheck
+            <label key={f.id} id={'ij-f-' + f.id} className={cx('ij-q', flash === 'f-' + f.id && 'flash')}>
+              <span className="ij-qtitle t-tm">{f.title}{!f.required && <span className="t-bs c-muted"> · optional</span>}</span>
+              <textarea rows={3} autoFocus={i === 0} value={vals[f.id] ?? ''} placeholder={f.prompt || 'Write here'} spellCheck
                 onChange={e => setVals(v => ({ ...v, [f.id]: e.target.value }))} />
-              {f.minWords > 0 && <span className={cx('ij-count t-bs tnum', met ? 'met' : '')}>{w} / {f.minWords} words</span>}
+              {f.minWords > 0 && <span className={cx('ij-count t-bs tnum', w >= f.minWords && 'met')}>{w >= f.minWords ? <Icon name="check" size={14} /> : null}{w} / {f.minWords} words</span>}
             </label>
           );
         })}
-        {over.length > 0 && (
-          <div className="ij-extra">
-            <span className="t-ts">Ran over or went past due</span>
-            <span className="t-bs c-muted">{c.overRun === 'must' ? 'A line on each, then you’re free.' : 'A line on each helps Insights. Optional.'}</span>
-            {over.map(t => (
-              <label key={t.id} className="ij-field sm">
-                <span className="t-bm">{t.title}</span>
-                <textarea rows={2} value={why[t.id] ?? ''} placeholder="What happened?" onChange={e => setWhy(v => ({ ...v, [t.id]: e.target.value }))} />
-              </label>
-            ))}
-          </div>
-        )}
+
+        {(over.length > 0 || c.mistake !== 'off' || needCheckin) && <div className="ij-sep t-ls c-muted">{c.overRun === 'must' || c.mistake === 'must' || c.checkin === 'must' ? 'Also needed' : 'Also, if you like'}</div>}
+        {over.map(t => (
+          <label key={t.id} id={'ij-o-' + t.id} className={cx('ij-q sm', flash === 'o-' + t.id && 'flash')}>
+            <span className="ij-qtitle t-ts"><Icon name="warn" size={16} style={{ color: 'var(--tertiary)' }} />Why did “{t.title}” run over?</span>
+            <textarea rows={2} value={why[t.id] ?? ''} placeholder="What happened?" onChange={e => setWhy(v => ({ ...v, [t.id]: e.target.value }))} />
+          </label>
+        ))}
         {c.mistake !== 'off' && (
-          <label className="ij-field sm">
-            <span className="row gap-8"><span className="t-ts grow">A mistake to learn from</span><span className="t-bs c-muted">{c.mistake === 'must' ? 'Required' : 'Optional'}</span></span>
+          <label id="ij-mistake" className={cx('ij-q sm', flash === 'mistake' && 'flash')}>
+            <span className="ij-qtitle t-ts">A mistake to learn from{c.mistake !== 'must' && <span className="t-bs c-muted"> · optional</span>}</span>
             <textarea rows={2} value={mistake} placeholder="Wasted 30 minutes on YouTube before starting…" onChange={e => setMistake(e.target.value)} />
           </label>
         )}
         {needCheckin && (
-          <div className="ij-extra row gap-12">
+          <div id="ij-checkin" className={cx('ij-row', flash === 'checkin' && 'flash')}>
             <Icon name="sun" style={{ color: 'var(--primary)' }} />
-            <span className="col grow"><span className="t-ts">Today’s check-in</span><span className="t-bs c-muted">{c.checkin === 'must' ? 'Required before you go' : 'Not done yet · 10 seconds'}</span></span>
-            <Btn kind="tonal" onClick={() => setCheckinOpen(true)}>Do it now</Btn>
+            <span className="col grow"><span className="t-ts">Today’s check-in</span><span className="t-bs c-muted">{c.checkin === 'must' ? 'Needed before you save' : 'Not done yet · 10 seconds'}</span></span>
+            <Btn kind="tonal" onClick={() => setCheckinOpen(true)}>Do it</Btn>
           </div>
         )}
-        <div className="row gap-12 ij-actions">
-          {!lock && !a.preview && <Btn kind="text" onClick={later}>In 10 minutes</Btn>}
-          <span className="t-bs c-muted grow">{missing.length ? `Still to write: ${missing.slice(0, 2).join(', ')}${missing.length > 2 ? '…' : ''}` : 'All set.'}</span>
-          <Btn big disabled={!!missing.length} onClick={save}>{lock ? 'Done, let me go' : 'Save'}</Btn>
+        <div className="ij-foot">
+          <button className={cx('ij-save state', missing.length > 0 && 'wait')} aria-disabled={!!missing.length} onClick={save}>Save</button>
         </div>
       </div>
       {checkinOpen && <CheckinDialog onClose={() => setCheckinOpen(false)} />}
@@ -232,16 +266,53 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
 }
 
 // ---------- Settings · Experimental ----------
-const EVERY: { value: string; label: string }[] = [{ value: '60', label: 'Every hour' }, { value: '120', label: 'Every 2 hours' }, { value: '180', label: 'Every 3 hours' }, { value: '0', label: 'Set times' }];
-const MODES: { value: ExtraMode; label: string }[] = [{ value: 'off', label: 'Off' }, { value: 'ask', label: 'Ask' }, { value: 'must', label: 'Required' }];
+const REPEAT = [{ v: 30, t: 'Every 30 minutes' }, { v: 60, t: 'Every hour' }, { v: 120, t: 'Every 2 hours' }, { v: 180, t: 'Every 3 hours' }, { v: 0, t: 'At set times' }];
+const MODES: { v: ExtraMode; t: string; sub: string }[] = [{ v: 'off', t: 'Don’t ask', sub: '' }, { v: 'ask', t: 'Ask', sub: 'You can leave it empty' }, { v: 'must', t: 'Required', sub: 'Needed before you can save' }];
+const IDLE = [{ v: 30, t: '30 seconds' }, { v: 60, t: '1 minute' }, { v: 120, t: '2 minutes' }, { v: 300, t: '5 minutes' }];
 
-export function ExperimentalSettings({ Card, Row }: { Card: React.ComponentType<{ title: string; sub?: string; children: React.ReactNode; right?: React.ReactNode }>; Row: React.ComponentType<{ label: string; sub?: string; children?: React.ReactNode }> }) {
+/** a compact dropdown: the button shows the choice, the menu lists them */
+function Select<T extends string | number>({ value, items, onChange, label }: { value: T; items: { v: T; t: string; sub?: string }[]; onChange: (v: T) => void; label: string }) {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const cur = items.find(i => i.v === value) ?? items[0];
+  return (
+    <>
+      <button type="button" className="ij-select state" aria-label={`${label}: ${cur.t}`} aria-haspopup="menu" onClick={e => setEl(e.currentTarget)}>
+        <span className="grow">{cur.t}</span><Icon name="chevDown" size={18} />
+      </button>
+      {el && (
+        <Popover anchor={el} onClose={() => setEl(null)}>
+          <MenuList width={Math.max(220, el.offsetWidth)} onClose={() => setEl(null)} items={items.map(i => ({ t: i.t, sub: i.sub || undefined, sel: i.v === value, onClick: () => onChange(i.v) }))} />
+        </Popover>
+      )}
+    </>
+  );
+}
+
+function Group({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) {
+  return (
+    <div className="ij-group">
+      <div className="ij-gtext"><span className="t-ts">{title}</span>{sub && <span className="t-bs c-muted">{sub}</span>}</div>
+      <div className="ij-gbody">{children}</div>
+    </div>
+  );
+}
+function Line({ label, children, sub }: { label: string; sub?: string; children: React.ReactNode }) {
+  return (
+    <div className="ij-line">
+      <div className="ij-ltext"><span className="t-bl">{label}</span>{sub && <span className="t-bs c-muted">{sub}</span>}</div>
+      <div className="ij-lctl">{children}</div>
+    </div>
+  );
+}
+const hm = (t: string) => slotLabel(new Date(`2000-01-01T${t}`));
+
+export function ExperimentalSettings() {
   const st = useStore();
   const c = ijConfig(st.settings);
   const set = (p: Partial<IntervalJournal>) => st.updateSettings({ experimental: { ...(st.settings.experimental ?? {}), intervalJournal: { ...(st.settings.experimental?.intervalJournal ?? {}), ...p } } });
   const native = nativeIJ();
-  const next = c.on ? ijNext(c, new Date(), 3) : [];
-  const [newTime, setNewTime] = useState('15:00');
+  const slots = ijSlots(c);
+  const next = c.on ? ijNext(c, new Date(), 1)[0] : null;
   const drag = useDragSort((id, _g, before) => {
     const f = c.fields.find(x => x.id === id); if (!f) return;
     const rest = c.fields.filter(x => x.id !== id);
@@ -250,94 +321,128 @@ export function ExperimentalSettings({ Card, Row }: { Card: React.ComponentType<
     set({ fields: rest });
   });
   const setField = (id: string, p: Partial<IJField>) => set({ fields: c.fields.map(f => (f.id === id ? { ...f, ...p } : f)) });
+  const sortedTimes = c.times.slice().sort();
+  const addTime = () => {
+    const last = sortedTimes[sortedTimes.length - 1];
+    let m = last ? (Number(last.slice(0, 2)) + 1) * 60 + Number(last.slice(3)) : 9 * 60;
+    if (m >= 24 * 60) m = 9 * 60;
+    let t = fromMinutes(m);
+    while (c.times.includes(t)) { m = (m + 15) % 1440; t = fromMinutes(m); }
+    set({ times: [...c.times, t] });
+  };
+  const turnStrict = (v: boolean) => {
+    set({ strict: v });
+    // strict needs "Display over other apps" to bring the check-in back: ask right away
+    if (v && native) IntervalAlarm.permissions().then(p => { if (!p.overlay) IntervalAlarm.openPermission({ kind: 'overlay' }); }).catch(() => {});
+  };
   return (
-    <>
-      <div className="exp-intro">
-        <Icon name="science" size={22} />
-        <span className="t-bm">Personal features that go beyond tracking time. They’re off unless you turn them on, so people you share Ontrack with won’t see them.</span>
-      </div>
-      <Card title="Interval journal" sub="The alarm clock method: every hour (or at times you pick), Ontrack asks what you did and what you’ll do next. It pulls you back when an hour slips into YouTube."
-        right={<Switch on={c.on} onChange={v => { if (v) try { localStorage.setItem(LAST_KEY, String(Date.now())); } catch { /* ignore */ } set({ on: v }); }} label="Interval journal" />}>
+    <div className="ij-set">
+      <span className="exp-note t-bs c-muted"><Icon name="science" size={16} />Experimental features go beyond tracking time. They stay off unless you turn them on, so friends you share Ontrack with won’t see them.</span>
+      <section className="set-card ij-card">
+        <div className="ij-top">
+          <span className="ij-ic"><Icon name="alarmOn" /></span>
+          <div className="col gap-4 grow" style={{ minWidth: 0 }}>
+            <span className="t-tm">Interval journal</span>
+            <span className="t-bm c-muted">The alarm clock method. At set times through the day, write what you did and what you’ll do next. It pulls you back when an hour slips into YouTube.</span>
+          </div>
+          <Switch on={c.on} onChange={v => { if (v) try { localStorage.setItem(LAST_KEY, String(Date.now())); } catch { /* ignore */ } set({ on: v }); }} label="Interval journal" />
+        </div>
         {c.on && <>
-          <div className="exp-sec">
-            <span className="t-ts">When</span>
-            <Seg value={String(c.every === 60 || c.every === 120 || c.every === 180 ? c.every : 0)} onChange={v => set({ every: Number(v) })} items={EVERY} />
+          <Group title="When" sub={next ? `Next check-in: ${next.toDateString() === new Date().toDateString() ? 'today' : next.toLocaleDateString(undefined, { weekday: 'long' })} at ${slotLabel(next)}` : 'No check-ins with these settings yet.'}>
+            <Line label="Repeat">
+              <Select label="Repeat" value={REPEAT.some(r => r.v === c.every) ? c.every : 60} items={REPEAT} onChange={v => set({ every: v })} />
+            </Line>
             {c.every > 0 ? (
-              <div className="row gap-16" style={{ flexWrap: 'wrap' }}>
-                <span className="row gap-8 t-bm">From <TimeInput value={c.from} onChange={v => set({ from: v })} label="First check-in" /></span>
-                <span className="row gap-8 t-bm">to <TimeInput value={c.to} onChange={v => set({ to: v })} label="Last check-in" /></span>
-              </div>
+              <Line label="Between" sub="Check-ins follow the start time: start at 8:15 and you get 8:15, 9:15, 10:15…">
+                <div className="row gap-8" style={{ flexWrap: 'wrap' }}>
+                  <TimeInput value={c.from} onChange={v => set({ from: v })} label="Start" />
+                  <span className="t-bm c-muted">and</span>
+                  <TimeInput value={c.to} onChange={v => set({ to: v })} label="End" />
+                </div>
+              </Line>
             ) : (
-              <div className="row gap-8" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
-                {c.times.slice().sort().map(t => (
-                  <span key={t} className="exp-time"><span className="t-lm tnum">{slotLabel(new Date(`2000-01-01T${t}`))}</span><IBtn sm icon="close" label={`Remove ${t}`} onClick={() => set({ times: c.times.filter(x => x !== t) })} /></span>
+              <Line label="Times">
+                <div className="ij-times">
+                  {sortedTimes.map(t => (
+                    <span key={t} className="ij-time-chip">
+                      <TimeInput value={t} onChange={v => set({ times: c.times.map(x => (x === t ? v : x)) })} label={`Check-in at ${hm(t)}`} />
+                      <IBtn sm icon="close" label={`Remove ${hm(t)}`} onClick={() => set({ times: c.times.filter(x => x !== t) })} />
+                    </span>
+                  ))}
+                  <Btn kind="tonal" icon="add" onClick={addTime}>Add a time</Btn>
+                </div>
+              </Line>
+            )}
+            <Line label="Days">
+              <div className="row gap-6">
+                {WEEKDAY_SHORT.map((l, i) => (
+                  <button key={i} className={cx('wd-btn state', c.days.includes(i) && 'on')} aria-pressed={c.days.includes(i)}
+                    aria-label={['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][i]}
+                    onClick={() => set({ days: c.days.includes(i) ? c.days.filter(x => x !== i) : [...c.days, i].sort() })}>{l}</button>
                 ))}
-                <TimeInput value={newTime} onChange={setNewTime} label="Add a time" />
-                <Btn kind="tonal" icon="add" onClick={() => { if (!c.times.includes(newTime)) set({ times: [...c.times, newTime] }); }}>Add</Btn>
+              </div>
+            </Line>
+            {c.every > 0 && slots.length > 0 && (
+              <div className="ij-preview">
+                <span className="t-ls c-muted">{slots.length} check-in{slots.length > 1 ? 's' : ''} a day</span>
+                <div className="ij-pchips">{slots.map(m => <span key={m} className="t-bs tnum">{hm(fromMinutes(m))}</span>)}</div>
               </div>
             )}
-            <div className="row gap-6">
-              {WEEKDAY_SHORT.map((l, i) => (
-                <button key={i} className={cx('wd-btn state', c.days.includes(i) && 'on')} aria-pressed={c.days.includes(i)}
-                  onClick={() => set({ days: c.days.includes(i) ? c.days.filter(x => x !== i) : [...c.days, i].sort() })}>{l}</button>
+          </Group>
+
+          <Group title="How it gets you" sub={c.style === 'alarm' ? 'Rings and opens on top of everything, even the lock screen.' : 'A quiet nudge you can tap.'}>
+            <div className="ij-styles" role="radiogroup" aria-label="How it gets you">
+              {([['notify', 'bell', 'Notification', 'A notification at each time. On your computer, Ontrack asks right there.'],
+                ['alarm', 'alarmOn', 'Alarm', native ? 'Rings and fills the screen until you’ve written it.' : 'Rings and fills the screen. Needs the Android app; elsewhere it asks in the app.']] as const).map(([v, ic, t, d]) => (
+                <button key={v} role="radio" aria-checked={c.style === v} className={cx('ij-style state', c.style === v && 'on')} onClick={() => set({ style: v })}>
+                  <Icon name={ic} /><span className="t-ts">{t}</span><span className="t-bs c-muted">{d}</span>
+                  {c.style === v && <Icon name="checkCircle" size={20} className="ij-style-check" />}
+                </button>
               ))}
             </div>
-            <span className="t-bs c-muted">{next.length ? `Next: ${next.map(d => `${d.toDateString() === new Date().toDateString() ? '' : d.toLocaleDateString(undefined, { weekday: 'short' }) + ' '}${slotLabel(d)}`).join(', ')}` : 'No check-ins with these settings.'} · {ijSlots(c).length} a day</span>
-          </div>
+            {c.style === 'alarm' && <div className="ij-rows">
+              <Line label="Keep me on it until I’m done" sub="No skipping or snoozing. Leaving brings you straight back.">
+                <Switch on={c.strict} onChange={turnStrict} label="Keep me on it until I’m done" />
+              </Line>
+              <Line label="When I stop writing" sub="A bar drains at the top. When it runs out you’re back on the alarm screen; the third time it rings until you save.">
+                <Select label="When I stop writing" value={IDLE.some(x => x.v === c.idleSec) ? c.idleSec : 60} items={IDLE} onChange={v => set({ idleSec: v })} />
+              </Line>
+              <Line label="Sound"><Switch on={c.sound} onChange={v => set({ sound: v })} label="Sound" /></Line>
+              <Line label="Vibrate"><Switch on={c.vibrate} onChange={v => set({ vibrate: v })} label="Vibrate" /></Line>
+              {native && <PermissionList strict={c.strict} />}
+            </div>}
+          </Group>
 
-          <div className="exp-sec">
-            <span className="t-ts">How it reaches you</span>
-            <Seg value={c.style} onChange={v => set({ style: v })} items={[{ value: 'notify', label: 'Notification', icon: 'bell' }, { value: 'alarm', label: 'Alarm', icon: 'alarmOn' }]} />
-            {c.style === 'notify'
-              ? <span className="t-bs c-muted">A notification at each time. Tap it to write. If Ontrack is open on your computer it asks right there.</span>
-              : <>
-                  <span className="t-bs c-muted">It rings and fills the screen, even on the lock screen. “I’m here” stops the sound, then you write.{!native ? ' The alarm works in the Android app (install the latest version); here you get the in-app prompt.' : ''}</span>
-                  <Row label="Keep me on it until I’m done" sub="No skipping, no snoozing. Leaving the app brings the check-in straight back and it rings again."><Switch on={c.strict} onChange={v => set({ strict: v })} label="Strict" /></Row>
-                  <Row label="Sound"><Switch on={c.sound} onChange={v => set({ sound: v })} label="Sound" /></Row>
-                  <Row label="Vibrate"><Switch on={c.vibrate} onChange={v => set({ vibrate: v })} label="Vibrate" /></Row>
-                  {native && <PermissionList strict={c.strict} />}
-                </>}
-          </div>
-
-          <div className="exp-sec">
-            <span className="t-ts">The check-in screen</span>
-            <label className="exp-label"><span className="t-ls c-muted">Headline</span>
-              <input className="exp-input" value={c.headline} onChange={e => set({ headline: e.target.value })} placeholder={DEFAULT_IJ.headline} /></label>
-            <span className="t-ls c-muted">Questions · each answer is saved to your journal as its own entry, tagged “{c.tag}”</span>
-            <div className="exp-fields" data-drop-group="ij-fields">
+          <Group title="Questions" sub={`Each answer is saved to your journal as its own entry, tagged “${c.tag}”. Drag to reorder.`}>
+            <div className="ij-qhead t-ls c-muted" aria-hidden><span /><span>Question</span><span>Minimum</span><span>Required</span><span /></div>
+            <div className="ij-qs" data-drop-group="ij-fields">
               {c.fields.map(f => (
-                <div key={f.id} className="exp-field" {...drag(f.id)}>
+                <div key={f.id} className="ij-qrow" {...drag(f.id)}>
                   <span className="rf-handle" data-drag-handle aria-label="Drag to reorder"><Icon name="drag" size={20} /></span>
-                  <div className="col gap-6 grow" style={{ minWidth: 0 }}>
-                    <input className="exp-input strong" value={f.title} onChange={e => setField(f.id, { title: e.target.value })} aria-label="Question" placeholder="Question" />
-                    <input className="exp-input" value={f.prompt} onChange={e => setField(f.id, { prompt: e.target.value })} aria-label="Hint" placeholder="Hint shown in the box" />
-                    <div className="row gap-12" style={{ flexWrap: 'wrap' }}>
-                      <span className="row gap-6 t-bm">At least
-                        <input className="exp-input num tnum" type="number" min={0} max={500} value={f.minWords} onChange={e => setField(f.id, { minWords: Math.max(0, Math.min(500, Number(e.target.value) || 0)) })} aria-label="Minimum words" /> words</span>
-                      <span className="row gap-8 t-bm"><Switch on={f.required} onChange={v => setField(f.id, { required: v })} label="Required" />Required</span>
-                    </div>
-                  </div>
+                  <input className="ij-input" value={f.title} onChange={e => setField(f.id, { title: e.target.value })} aria-label="Question" placeholder="Type a question" />
+                  <span className="ij-words"><input className="ij-input num tnum" type="number" min={0} max={500} value={f.minWords}
+                    onChange={e => setField(f.id, { minWords: Math.max(0, Math.min(500, Number(e.target.value) || 0)) })} aria-label="Minimum words" /><span className="t-bs c-muted">words</span></span>
+                  <span className="ij-req"><Switch on={f.required} onChange={v => setField(f.id, { required: v })} label="Required" /><span className="t-bs c-muted ij-req-l">Required</span></span>
                   <IBtn icon="trash" label="Remove question" disabled={c.fields.length <= 1} onClick={() => set({ fields: c.fields.filter(x => x.id !== f.id) })} />
                 </div>
               ))}
             </div>
-            <div><Btn kind="tonal" icon="add" onClick={() => set({ fields: [...c.fields, { id: uid(), title: 'New question', prompt: '', minWords: 0, required: false }] })}>Add a question</Btn></div>
-          </div>
+            <div><Btn kind="text" icon="add" onClick={() => set({ fields: [...c.fields, { id: uid(), title: '', prompt: '', minWords: 0, required: false }] })}>Add a question</Btn></div>
+          </Group>
 
-          <div className="exp-sec">
-            <span className="t-ts">While you’re there</span>
-            <Row label="Today’s check-in" sub="If you haven’t done it yet"><Seg value={c.checkin} onChange={v => set({ checkin: v })} items={MODES} /></Row>
-            <Row label="Tasks that ran over or went past due" sub="Write what happened"><Seg value={c.overRun} onChange={v => set({ overRun: v })} items={MODES} /></Row>
-            <Row label="A mistake to learn from"><Seg value={c.mistake} onChange={v => set({ mistake: v })} items={MODES} /></Row>
-          </div>
+          <Group title="Also ask" sub="Things worth catching while you’re there.">
+            <Line label="Today’s check-in" sub="Only if you haven’t done it yet"><Select label="Today’s check-in" value={c.checkin} items={MODES} onChange={v => set({ checkin: v })} /></Line>
+            <Line label="Tasks that ran over" sub="Over the estimate, or past a due time"><Select label="Tasks that ran over" value={c.overRun} items={MODES} onChange={v => set({ overRun: v })} /></Line>
+            <Line label="A mistake to learn from"><Select label="A mistake to learn from" value={c.mistake} items={MODES} onChange={v => set({ mistake: v })} /></Line>
+          </Group>
 
-          <div className="row gap-8" style={{ flexWrap: 'wrap' }}>
-            <Btn kind="tonal" icon="play" onClick={() => window.dispatchEvent(new CustomEvent('ot-ij-try', { detail: {} }))}>Preview the check-in</Btn>
-            {native && <Btn kind="outlined" icon="alarmOn" onClick={() => window.dispatchEvent(new CustomEvent('ot-ij-try', { detail: { real: true } }))}>Test the real thing in 5 seconds</Btn>}
+          <div className="ij-try">
+            <Btn kind="tonal" icon="play" onClick={() => window.dispatchEvent(new CustomEvent('ot-ij-try', { detail: {} }))}>Preview</Btn>
+            {native && <Btn kind="outlined" icon="alarmOn" onClick={() => window.dispatchEvent(new CustomEvent('ot-ij-try', { detail: { real: true } }))}>Try the real one in 5 seconds</Btn>}
           </div>
         </>}
-      </Card>
-    </>
+      </section>
+    </div>
   );
 }
 

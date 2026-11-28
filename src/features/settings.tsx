@@ -34,7 +34,7 @@ export function SettingsPage() {
       {tab === 'statuses' && <Statuses />}
       {tab === 'notifications' && <Notifications />}
       {tab === 'account' && <Account />}
-      {tab === 'experimental' && <ExperimentalSettings Card={Card} Row={Row} />}
+      {tab === 'experimental' && <ExperimentalSettings />}
     </>
   );
 }

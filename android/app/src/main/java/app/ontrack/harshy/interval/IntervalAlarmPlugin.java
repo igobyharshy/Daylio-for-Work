@@ -87,6 +87,13 @@ public class IntervalAlarmPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void ring(PluginCall call) {
+        IJStore.setRinging(getContext(), true);
+        IJAlarmService.send(getContext(), IJAlarmService.ACTION_RING_AGAIN);
+        call.resolve();
+    }
+
+    @PluginMethod
     public void complete(PluginCall call) {
         Context c = getContext();
         IJStore.clearPending(c);

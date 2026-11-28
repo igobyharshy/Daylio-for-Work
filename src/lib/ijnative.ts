@@ -13,6 +13,8 @@ interface IntervalAlarmPlugin {
   configure(o: { enabled: boolean; style: 'notify' | 'alarm'; strict: boolean; sound: boolean; vibrate: boolean; slots: number[]; days: number[]; headline: string }): Promise<{ next?: number }>;
   getPending(): Promise<IJPending>;
   stopRinging(): Promise<void>;
+  /** ring again (and keep ringing) without reopening anything: the third time you stop writing */
+  ring(): Promise<void>;
   complete(o: { slot: number }): Promise<void>;
   later(o: { minutes: number }): Promise<void>;
   testNow(o: { style: 'notify' | 'alarm'; strict: boolean; seconds: number }): Promise<void>;

@@ -453,3 +453,26 @@ body.is-dragging .board { scroll-snap-type: none; }
   .gantt-label { gap: 6px; padding: 0 8px; }
   .gantt-label .emoji { font-size: 16px; }
 }
+
+/* Interval journal settings on phones: one column; questions stack */
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .ij-card { padding: 16px 16px 4px; }
+  .ij-group { grid-template-columns: 1fr; gap: 10px; padding: 16px 0; }
+  .ij-gtext { padding-top: 0; }
+  .ij-line { gap: 12px; flex-wrap: wrap; }
+  .ij-lctl { max-width: 100%; }
+  .ij-line:has(.ij-times) .ij-lctl, .ij-line:has(.ij-select) .ij-lctl { width: 100%; justify-content: flex-start; }
+  .ij-select { width: 100%; }
+  .ij-times { justify-content: flex-start; }
+  .ij-styles { grid-template-columns: 1fr; }
+  .ij-qhead { display: none; }
+  .ij-qrow { grid-template-columns: 32px minmax(0, 1fr) auto; grid-template-areas: "h q d" ". w r"; row-gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--outline-variant); border-radius: 0; }
+  .ij-qrow .rf-handle { grid-area: h; width: 32px; }
+  .ij-qrow > .ij-input { grid-area: q; }
+  .ij-qrow > .ij-words { grid-area: w; }
+  .ij-qrow > .ij-req { grid-area: r; justify-self: end; }
+  .ij-qrow > .ibtn { grid-area: d; justify-self: end; }
+  .ij-req-l { display: inline; }
+  .ij-form { gap: 20px; }
+  .ij-time { font-size: 56px; line-height: 64px; }
+}
