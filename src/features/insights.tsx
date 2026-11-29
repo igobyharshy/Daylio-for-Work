@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useStore } from '../lib/store';
 import { Icon } from '../ui/Icon';
 import { Btn, MenuList, Popover, cx, useAnchor, Empty } from '../ui/kit';
+import { Glyph } from '../ui/Glyph';
 import { Calendar } from '../ui/pickers';
 import { SampleBanner } from './common';
 import { hideSample, insights, overrunByProject, rangeFor, realTasks, type InsightRange } from '../lib/select';
@@ -77,7 +78,7 @@ export function InsightsPage() {
               <div className="col gap-2" style={{ paddingBottom: 8 }}><span className="t-tm">Average overrun by project</span><span className="t-bs c-muted">Minutes over estimate, on average</span></div>
               {byProj.map(({ p, over }) => (
                 <div key={p.id} className="row gap-16" style={{ height: 40 }}>
-                  <span className="row gap-8" style={{ width: 200 }}><span className="emoji">{p.emoji}</span><span className="t-bm ellipsis">{p.name}</span></span>
+                  <span className="row gap-8" style={{ width: 200 }}><Glyph v={p.emoji} /><span className="t-bm ellipsis">{p.name}</span></span>
                   <div className="hbar-track"><i style={{ width: `${Math.max(3, (Math.max(0, over ?? 0) / maxProj) * 100)}%`, background: (over ?? 0) > 0 ? 'var(--warning)' : 'var(--success)' }} /></div>
                   <span className="t-ll" style={{ width: 120, textAlign: 'right' }}>{(over ?? 0) > 0 ? `+${fmtMin(over!)}` : 'Within estimate'}</span>
                 </div>

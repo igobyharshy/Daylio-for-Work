@@ -5,6 +5,7 @@ import type { Step, Task } from '../lib/types';
 import { PastedList, useListPaste } from '../ui/paste';
 import { Icon, type IconName } from '../ui/Icon';
 import { Btn, IBtn, MenuList, Pill, Popover, Switch, Tag, cx, useAnchor, PopOutBtn } from '../ui/kit';
+import { Glyph } from '../ui/Glyph';
 import { DuePicker, EstimateDialog } from '../ui/pickers';
 import { TimeLog } from './timelog';
 import { ProjectPicker, RemindPicker, OutcomeChips, useTaskActions, toneDot, TaskMenu, RepeatPicker } from './tasks';
@@ -68,7 +69,7 @@ export function TaskDrawer({ t }: { t: Task }) {
     <aside className="sheet" aria-label="Task details">
       <div className="sheet-head">
         <button className="val-btn state grow" style={{ minHeight: 40, maxWidth: 'calc(100% - 48px)' }} onClick={e => pa.open(e)} data-tip="Move to another project">
-          <span className="emoji" style={{ fontSize: 18 }}>{p?.emoji ?? '📥'}</span>
+          <Glyph v={p?.emoji ?? '📥'} style={{ fontSize: 18 }} />
           <span className="t-tm ellipsis">{p?.name ?? 'Inbox'}</span>
           <Icon name="chevDown" />
         </button>
@@ -140,7 +141,7 @@ export function TaskDrawer({ t }: { t: Task }) {
             <Pill name={t.status} tone={statusTone(t.status, st.settings.taskStatuses)} menu onClick={e => sa.open(e)} />
           </Prop>
           <Prop icon="folder" k="Project">
-            <button className="val-btn state" onClick={e => pa2.open(e)}><span className="emoji">{p?.emoji ?? '📥'}</span>{p?.name ?? 'Inbox'}<Icon name="edit" className="hover-only" /></button>
+            <button className="val-btn state" onClick={e => pa2.open(e)}><Glyph v={p?.emoji ?? '📥'} />{p?.name ?? 'Inbox'}<Icon name="edit" className="hover-only" /></button>
           </Prop>
           <Prop icon="hourglass" k="Estimate">
             <button className={cx('val-btn state', !t.estimateMin && 'placeholder')} onClick={() => setEstOpen(true)}>

@@ -7,9 +7,10 @@ import { useStore } from '../lib/store';
 import { useUI } from '../app/ui';
 import { useIsMobile } from '../lib/native';
 import type { Habit, HabitLevel, HabitLog } from '../lib/types';
-import { bestStreak, isFor, levelName, logMap, plus, stats, streak, TEMPLATES, top } from '../lib/habits';
+import { bestStreak, isFor, isSimple, levelName, logMap, plus, skipLabel, stats, streak, TEMPLATES, top, weekCount, weekStart, weekly } from '../lib/habits';
 import { atTime, isoDate, fmtDayShort, parseDate, relDay, todayISO, uid, weekdayOf, WEEKDAY_SHORT } from '../lib/time';
-import { Btn, Confirm, Dialog, IBtn, MenuList, Popover, Seg, cx, useAnchor } from '../ui/kit';
+import { Btn, Confirm, Dialog, Field, IBtn, MenuList, Popover, Seg, cx, useAnchor } from '../ui/kit';
+import { Glyph } from '../ui/Glyph';
 import { Icon } from '../ui/Icon';
 import { useToast } from '../ui/Toast';
 import { EmojiPicker } from './projects';
@@ -28,6 +29,7 @@ export function rungColor(k: number, n: number) {
 /** text on a rung: dark on the pale low rungs, light on the deep top ones (works in light and dark themes) */
 export const rungInk = (k: number, n: number) => (n === 1 || k / n > 0.5 ? 'var(--on-primary)' : 'var(--on-surface)');
 const dayWord = (d: string) => (d === todayISO() ? 'Today' : relDay(d) === 'yesterday' ? 'Yesterday' : fmtDayShort(d));
+const whenText = (h: Habit) => (weekly(h) ? `${h.weeklyTarget} ${h.weeklyTarget === 1 ? 'time' : 'times'} a week` : daysText(h.days));
 const daysText = (days: number[]) => (days.length === 7 ? 'Every day' : days.length === 5 && [0, 1, 2, 3, 4].every(d => days.includes(d)) ? 'Weekdays' : days.length === 2 && days.includes(5) && days.includes(6) ? 'Weekends' : days.slice().sort().map(d => DAY_NAMES[d].slice(0, 3)).join(', '));
 
 // ---------- the list ----------
@@ -42,6 +44,15 @@ export function LaddersPage() {
   const due = live.filter(h => isFor(h, today));
   const rest = live.filter(h => !isFor(h, today));
   const logged = due.filter(h => st.habitLogs.some(l => l.habitId === h.id && l.day === today)).length;
+  // drag a ladder to put it where you want it (no handle: just drag the card)
+  const drag = useDragSort((id, group, before) => {
+    const grp = (group === 'lad-rest' ? rest : due).filter(x => x.id !== id);
+    const at = before ? grp.findIndex(x => x.id === before) : -1;
+    const next = at >= 0 ? grp[at] : undefined;
+    const prev = at >= 0 ? grp[at - 1] : grp[grp.length - 1];
+    const sort = prev && next ? (prev.sort + next.sort) / 2 : prev ? prev.sort + 1 : next ? next.sort - 1 : 1;
+    st.updateHabit(id, { sort });
+  });
   return (
     <>
       <div className="page-head">
@@ -54,11 +65,11 @@ export function LaddersPage() {
         <div className="lad-list">
           {due.length > 0 && <section className="col gap-8">
             <span className="section-label">Today</span>
-            <div className="lad-grid">{due.map(h => <LadderCard key={h.id} h={h} />)}</div>
+            <div className="lad-grid" data-drop-group="lad-due" data-drop-grid>{due.map(h => <LadderCard key={h.id} h={h} dragProps={drag(h.id)} />)}</div>
           </section>}
           {rest.length > 0 && <section className="col gap-8">
             <span className="section-label">Not today</span>
-            <div className="lad-grid">{rest.map(h => <LadderCard key={h.id} h={h} rest />)}</div>
+            <div className="lad-grid" data-drop-group="lad-rest" data-drop-grid>{rest.map(h => <LadderCard key={h.id} h={h} rest dragProps={drag(h.id)} />)}</div>
           </section>}
           {archived.length > 0 && <section className="col gap-8">
             <button className="lad-arch-toggle state t-ls" onClick={() => setShowArchived(!showArchived)} aria-expanded={showArchived}>
@@ -66,7 +77,7 @@ export function LaddersPage() {
             </button>
             {showArchived && <div className="col gap-4">{archived.map(h => (
               <div key={h.id} className="lad-arch-row">
-                <span className="emoji">{h.emoji}</span><span className="t-bl grow">{h.name}</span>
+                <Glyph v={h.emoji} /><span className="t-bl grow">{h.name}</span>
                 <Btn kind="text" onClick={() => st.updateHabit(h.id, { archived: false })}>Bring back</Btn>
               </div>
             ))}</div>}
@@ -96,7 +107,7 @@ function LaddersEmpty({ onNew }: { onNew: () => void }) {
 }
 
 /** a habit on the list: tap a rung to log today, tap the name for the details */
-function LadderCard({ h, rest }: { h: Habit; rest?: boolean }) {
+function LadderCard({ h, rest, dragProps }: { h: Habit; rest?: boolean; dragProps?: Record<string, unknown> }) {
   const st = useStore();
   const nav = useNavigate();
   const today = todayISO();
@@ -105,25 +116,31 @@ function LadderCard({ h, rest }: { h: Habit; rest?: boolean }) {
   const s = streak(h, m, today);
   const n = top(h);
   const set = (k: number | null) => st.logHabit(h.id, today, k);
-  const status = !log ? (rest ? daysText(h.days) : 'Not logged yet') : log.level <= 0 ? 'Didn’t do it' : `${levelName(h, log.level)}${h.levels[log.level - 1]?.detail ? ` · ${h.levels[log.level - 1].detail}` : ''}`;
+  const simple = isSimple(h);
+  const wk = weekly(h) ? weekCount(m, weekStart(today)) : 0;
+  const status = !log ? (rest ? daysText(h.days) : weekly(h) ? `${wk} of ${h.weeklyTarget} this week` : 'Not logged yet') : log.level <= 0 ? skipLabel(h) : simple ? (weekly(h) ? `Done · ${wk} of ${h.weeklyTarget} this week` : 'Done') : `${levelName(h, log.level)}${h.levels[log.level - 1]?.detail ? ` · ${h.levels[log.level - 1].detail}` : ''}${weekly(h) ? ` · ${wk} of ${h.weeklyTarget} this week` : ''}`;
   return (
-    <div className={cx('lad-card', rest && 'rest', log && log.level > 0 && log.level >= n && 'top')}>
-      <button className="lad-card-head state" onClick={() => nav(`/ladders/${h.id}`)} aria-label={`${h.name}: open details`}>
-        <span className="lad-emoji emoji">{h.emoji}</span>
+    <div className={cx('lad-card', rest && 'rest', log && log.level > 0 && log.level >= n && 'top')} {...dragProps}>
+      <button className="lad-card-head state" data-drag-ok onClick={() => nav(`/ladders/${h.id}`)} aria-label={`${h.name}: open details`}>
+        <Glyph v={h.emoji} className="lad-emoji" />
         <span className="lad-card-t">
           <span className="t-tm lad-name">{h.name}</span>
           <span className={cx('t-bs lad-status', log && log.level <= 0 ? 'c-error' : 'c-muted')}>{status}</span>
         </span>
-        <Streak n={s} />
+        <Streak n={s} weeks={weekly(h)} />
         <Icon name="chevRight" size={20} className="c-muted" />
       </button>
       {!rest && <>
-        <Rungs h={h} value={log?.level} onPick={k => set(log?.level === k ? null : k)} />
+        {simple
+          ? <button className={cx('lad-on state', log && log.level > 0 && 'on')} aria-pressed={!!log && log.level > 0} onClick={() => set(log && log.level > 0 ? null : 1)}>
+              <Icon name={log && log.level > 0 ? 'checkCircle' : 'circle'} size={22} />{log && log.level > 0 ? onLabel(h, true) : onLabel(h, false)}
+            </button>
+          : <Rungs h={h} value={log?.level} onPick={k => set(log?.level === k ? null : k)} />}
         <div className="lad-card-foot">
           <WeekDots h={h} m={m} today={today} />
-          <button className={cx('lad-skip state t-ls', log && log.level <= 0 && 'on')} aria-pressed={!!log && log.level <= 0} onClick={() => set(log && log.level <= 0 ? null : 0)}>
-            <Icon name="close" size={16} />Didn’t
-          </button>
+          {!simple && <button className={cx('lad-skip state t-ls', log && log.level <= 0 && 'on')} aria-pressed={!!log && log.level <= 0} onClick={() => set(log && log.level <= 0 ? null : 0)}>
+            <Icon name="close" size={16} /><span className="ellipsis">{skipLabel(h)}</span>
+          </button>}
         </div>
       </>}
       {rest && <div className="lad-card-foot"><WeekDots h={h} m={m} today={today} /></div>}
@@ -131,16 +148,19 @@ function LadderCard({ h, rest }: { h: Habit; rest?: boolean }) {
   );
 }
 
-export function Streak({ n, big }: { n: number; big?: boolean }) {
+/** the one tap that logs an on/off habit */
+export const onLabel = (h: Habit, done: boolean) => (h.kind === 'break' ? (done ? 'Held off' : 'Held off today?') : done ? 'Done' : 'Mark done');
+export function Streak({ n, big, weeks }: { n: number; big?: boolean; weeks?: boolean }) {
+  const u = weeks ? 'week' : 'day';
   return (
-    <span className={cx('lad-streak tnum', n > 0 && 'on', big && 'big')} data-tip={`${n}-day streak`} aria-label={`${n}-day streak`}>
+    <span className={cx('lad-streak tnum', n > 0 && 'on', big && 'big')} data-tip={`${n}-${u} streak`} aria-label={`${n}-${u} streak`}>
       <Icon name={n > 0 ? 'flameFill' : 'flame'} size={big ? 22 : 18} />{n}
     </span>
   );
 }
 
 /** horizontal rungs (lowest on the left). Rungs up to the one reached fill in. */
-function Rungs({ h, value, onPick }: { h: Habit; value?: number; onPick: (k: number) => void }) {
+export function Rungs({ h, value, onPick }: { h: Habit; value?: number; onPick: (k: number) => void }) {
   const n = top(h);
   return (
     <div className="lad-rungs" role="radiogroup" aria-label={`${h.name}: level reached today`}>
@@ -169,7 +189,7 @@ function WeekDots({ h, m, today }: { h: Habit; m: Map<string, HabitLog>; today: 
       {Array.from({ length: 7 }, (_, i) => plus(today, i - 6)).map(d => {
         const l = m.get(d), on = isFor(h, d);
         return (
-          <span key={d} className={cx('lad-dot', !on && 'off', l && l.level <= 0 && 'miss', !l && on && d < today && d >= since && 'gap', d === today && 'today')}
+          <span key={d} className={cx('lad-dot', !on && 'off', l && l.level <= 0 && !isSimple(h) && 'miss', !l && on && !weekly(h) && d < today && d >= since && 'gap', d === today && 'today')}
             style={l && l.level > 0 ? { background: rungColor(l.level, n), color: rungInk(l.level, n) } : undefined}
             data-tip={`${dayWord(d)}: ${l ? levelName(h, l.level) : on ? (d === today ? 'not logged yet' : 'not logged') : 'not a day for it'}`}>
             <span className="lad-dot-l">{WEEKDAY_SHORT[weekdayOf(d)]}</span>
@@ -209,6 +229,8 @@ export function LadderPage() {
   const s = stats(h, m, win, today);
   const cur = streak(h, m, today), best = bestStreak(h, m, today);
   const log = m.get(day);
+  const simple = isSimple(h), wk = weekly(h);
+  const weekN = wk ? weekCount(m, weekStart(day)) : 0;
   const pick = (d: string) => {
     setDay(d);
     if (phone) requestAnimationFrame(() => logRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
@@ -218,10 +240,10 @@ export function LadderPage() {
 
   return (
     <>
-      <div className="breadcrumb"><button className="state" onClick={() => nav('/ladders')}>Ladders</button><Icon name="chevRight" /><span className="row gap-6"><span className="emoji">{h.emoji}</span>{h.name}</span></div>
+      <div className="breadcrumb"><button className="state" onClick={() => nav('/ladders')}>Ladders</button><Icon name="chevRight" /><span className="row gap-6"><Glyph v={h.emoji} />{h.name}</span></div>
       <div className="page-head lad-head">
-        <span className="lad-head-emoji emoji">{h.emoji}</span>
-        <div className="title"><span className="t-hl">{h.name}</span><span className="t-bm c-muted">{h.kind === 'break' ? 'Breaking a habit' : 'Building a habit'} · {daysText(h.days)} · {n} {n === 1 ? 'level' : 'levels'}</span></div>
+        <Glyph v={h.emoji} className="lad-head-emoji" />
+        <div className="title"><span className="t-hl">{h.name}</span><span className="t-bm c-muted">{h.kind === 'break' ? 'Breaking a habit' : 'Building a habit'} · {whenText(h)} · {isSimple(h) ? 'on or off' : `${n} ${n === 1 ? 'level' : 'levels'}`}</span></div>
         <div className="actions">
           <Btn kind="tonal" icon="edit" onClick={() => setEdit(true)}>Edit</Btn>
           <IBtn icon="more" label="More" onClick={e => ma.open(e)} />
@@ -241,17 +263,21 @@ export function LadderPage() {
               <IBtn icon="chevLeft" label="Day before" onClick={() => setDay(plus(day, -1))} disabled={day <= plus(firstDay, -60)} />
               <span className="lad-daynav-t">
                 <span className="t-tm">{dayWord(day)}</span>
-                <span className="t-bs c-muted">{!isFor(h, day) ? 'Not a day for it (you can still log it)' : log ? (log.level > 0 ? 'Logged' : 'Logged as not done') : day === today ? 'Which level did you reach?' : 'Nothing logged'}</span>
+                <span className="t-bs c-muted">{!isFor(h, day) ? 'Not a day for it (you can still log it)' : wk && weekN < h.weeklyTarget && !log ? `${weekN} of ${h.weeklyTarget} this week` : log ? (log.level > 0 ? (wk ? `Logged · ${weekN} of ${h.weeklyTarget} this week` : 'Logged') : `Logged: ${skipLabel(h)}`) : day === today ? (simple ? (h.kind === 'break' ? 'Did you hold off?' : 'Did you do it?') : 'Which level did you reach?') : 'Nothing logged'}</span>
               </span>
               <IBtn icon="chevRight" label="Day after" onClick={() => setDay(plus(day, 1))} disabled={day >= today} />
             </div>
-            <LadderLog h={h} value={log?.level} onPick={k => st.logHabit(h.id, day, log?.level === k ? null : k)} />
-            <div className="lad-log-foot">
-              <button className={cx('lad-skip wide state t-ls', log && log.level <= 0 && 'on')} aria-pressed={!!log && log.level <= 0} onClick={() => st.logHabit(h.id, day, log && log.level <= 0 ? null : 0)}>
-                <Icon name="close" size={18} />Didn’t do it
-              </button>
+            {simple
+              ? <button className={cx('lad-on big state', log && log.level > 0 && 'on')} aria-pressed={!!log && log.level > 0} onClick={() => st.logHabit(h.id, day, log && log.level > 0 ? null : 1)}>
+                  <Icon name={log && log.level > 0 ? 'checkCircle' : 'circle'} size={28} />{onLabel(h, !!log && log.level > 0)}
+                </button>
+              : <LadderLog h={h} value={log?.level} onPick={k => st.logHabit(h.id, day, log?.level === k ? null : k)} />}
+            {(!simple || log) && <div className="lad-log-foot">
+              {!simple && <button className={cx('lad-skip wide state t-ls', log && log.level <= 0 && 'on')} aria-pressed={!!log && log.level <= 0} onClick={() => st.logHabit(h.id, day, log && log.level <= 0 ? null : 0)}>
+                <Icon name="close" size={18} /><span className="ellipsis">{skipLabel(h)}</span>
+              </button>}
               {log && <Btn kind="text" onClick={() => st.logHabit(h.id, day, null)}>Clear</Btn>}
-            </div>
+            </div>}
           </div>
           <HabitNotes h={h} day={day} entries={entries} onOpen={(eid, iso) => ui.openEntry(eid, iso)} />
         </div>
@@ -263,13 +289,14 @@ export function LadderPage() {
               <Seg value={range} onChange={setRange} items={[{ value: '30', label: '30 days' }, { value: '90', label: '90 days' }, { value: 'all', label: 'All' }]} />
             </div>
             <div className="lad-tiles">
-              <Tile icon="flameFill" v={cur} l="day streak" hot={cur > 0} />
-              <Tile icon="trophy" v={best} l="best streak" />
-              <Tile icon="checkCircle" v={s.scheduled ? `${Math.round((s.done / s.scheduled) * 100)}%` : '–'} l={`done · ${s.done} of ${s.scheduled}`} />
-              <Tile icon="ladder" v={s.usual ? s.usual : '–'} l={s.usual ? `usual · ${levelName(h, s.usual)}` : 'usual level'} />
-              <Tile icon="arrowUp" v={s.atTop} l={`at the top${n > 1 ? ` (${levelName(h, n)})` : ''}`} />
+              <Tile icon="flameFill" v={cur} l={wk ? 'week streak' : 'day streak'} hot={cur > 0} />
+              <Tile icon="trophy" v={best} l={wk ? 'best (weeks)' : 'best streak'} />
+              <Tile icon="checkCircle" v={s.scheduled ? `${Math.round((s.done / s.scheduled) * 100)}%` : '–'} l={wk ? `weeks on target · ${s.done} of ${s.scheduled}` : `done · ${s.done} of ${s.scheduled}`} />
+              {wk && <Tile icon="event" v={`${weekCount(m, weekStart(today))}/${h.weeklyTarget}`} l="this week" />}
+              {!simple && <Tile icon="ladder" v={s.usual ? s.usual : '–'} l={s.usual ? `usual · ${levelName(h, s.usual)}` : 'usual level'} />}
+              {!simple && <Tile icon="arrowUp" v={s.atTop} l={`at the top${n > 1 ? ` (${levelName(h, n)})` : ''}`} />}
             </div>
-            <LevelMix h={h} counts={s.counts} total={s.scheduled} />
+            {!simple && <LevelMix h={h} counts={s.counts} total={wk ? s.counts.reduce((a, c) => a + c, 0) : s.scheduled} />}
           </div>
 
           <div className="lad-panel">
@@ -278,15 +305,15 @@ export function LadderPage() {
           </div>
 
           <div className="lad-panel">
-            <div className="lad-panel-h"><span className="t-ts grow">Missed</span><span className="t-bs c-muted">{s.missed.length ? `${s.missed.length} in ${range === 'all' ? 'all' : `the last ${range} days`}` : 'None'}</span></div>
+            <div className="lad-panel-h"><span className="t-ts grow">{wk ? 'Weeks short of the target' : 'Missed'}</span><span className="t-bs c-muted">{s.missed.length ? `${s.missed.length} in ${range === 'all' ? 'all' : `the last ${range} days`}` : 'None'}</span></div>
             {s.missed.length ? (
               <div className="lad-missed">
                 {s.missed.slice().reverse().slice(0, 14).map(d => (
-                  <button key={d} className={cx('lad-miss state t-ls', d === day && 'sel')} onClick={() => pick(d)}>{dayWord(d)}</button>
+                  <button key={d} className={cx('lad-miss state t-ls', d === day && 'sel')} onClick={() => pick(d)}>{wk ? `Week of ${fmtDayShort(d)}` : dayWord(d)}</button>
                 ))}
                 {s.missed.length > 14 && <span className="t-bs c-muted">+{s.missed.length - 14} more</span>}
               </div>
-            ) : <span className="t-bm c-muted">{s.scheduled ? 'Not one missed day. Keep climbing.' : 'Nothing to count yet.'}</span>}
+            ) : <span className="t-bm c-muted">{s.scheduled ? (wk ? 'Every week on target. Keep going.' : 'Not one missed day. Keep climbing.') : 'Nothing to count yet.'}</span>}
           </div>
         </div>
       </div>
@@ -345,7 +372,7 @@ function LevelMix({ h, counts, total }: { h: Habit; counts: number[]; total: num
         </div>
       ))}
       <div className="lad-mix-row miss">
-        <span className="t-bs lad-mix-l">Not done</span>
+        <span className="t-bs lad-mix-l ellipsis">{skipLabel(h)}</span>
         <span className="lad-mix-bar"><span style={{ width: `${(counts[0] / max) * 100}%` }} /></span>
         <span className="t-bs tnum lad-mix-v">{counts[0]}</span>
       </div>
@@ -369,7 +396,7 @@ function Heatmap({ h, m, today, sel, onPick, weeks }: { h: Habit; m: Map<string,
             {parseDate(col[0]).getDate() <= 7 && <span className="lad-heat-m t-bs c-muted">{parseDate(col[0]).toLocaleDateString(undefined, { month: 'short' })}</span>}
             {col.map(d => {
               const l = m.get(d), on = isFor(h, d), future = d > today;
-              const missed = on && !future && d < today && d >= created && (!l || l.level <= 0);
+              const missed = on && !weekly(h) && !future && d < today && d >= created && (!l || l.level <= 0);
               return (
                 <button key={d} disabled={future} className={cx('lad-cell', future && 'future', !on && 'off', missed && 'miss', d === sel && 'sel', d === today && 'today')}
                   style={l && l.level > 0 ? { background: rungColor(l.level, n) } : undefined}
@@ -385,7 +412,7 @@ function Heatmap({ h, m, today, sel, onPick, weeks }: { h: Habit; m: Map<string,
         <span>Level</span>
         {Array.from({ length: n }, (_, i) => i + 1).map(k => <span key={k} className="lad-cell key" style={{ background: rungColor(k, n) }} />)}
         <span className="grow" />
-        <span className="lad-cell key miss" /><span>Missed</span>
+        {!weekly(h) && <><span className="lad-cell key miss" /><span>Missed</span></>}
       </div>
     </div>
   );
@@ -430,13 +457,16 @@ function HabitNotes({ h, day, entries, onOpen }: { h: Habit; day: string; entrie
 // ---------- make / edit ----------
 function LadderEditor({ habit, onClose }: { habit?: Habit; onClose: () => void }) {
   const st = useStore();
-  const nav = useNavigate();
   const toast = useToast();
   const [name, setName] = useState(habit?.name ?? '');
   const [emoji, setEmoji] = useState(habit?.emoji ?? '🪜');
   const [kind, setKind] = useState<Habit['kind']>(habit?.kind ?? 'build');
-  const [days, setDays] = useState<number[]>(habit?.days ?? [0, 1, 2, 3, 4, 5, 6]);
-  const [levels, setLevels] = useState<HabitLevel[]>(habit?.levels.length ? habit.levels : [1, 2, 3].map(k => ({ id: uid(), name: `Level ${k}`, detail: '' })));
+  const [mode, setMode] = useState<Habit['mode']>(habit?.mode ?? 'levels');
+  const [freq, setFreq] = useState<'days' | 'week'>(habit && weekly(habit) ? 'week' : 'days');
+  const [times, setTimes] = useState(habit && weekly(habit) ? habit.weeklyTarget : 3);
+  const [days, setDays] = useState<number[]>(habit && !weekly(habit) ? habit.days : [0, 1, 2, 3, 4, 5, 6]);
+  const [skip, setSkip] = useState(habit?.skipLabel ?? '');
+  const [levels, setLevels] = useState<HabitLevel[]>(habit?.levels.length && !(habit.mode === 'simple') ? habit.levels : [1, 2, 3].map(k => ({ id: uid(), name: `Level ${k}`, detail: '' })));
   const [tried, setTried] = useState(false);
   const ea = useAnchor();
   const listRef = useRef<HTMLDivElement>(null);
@@ -449,6 +479,7 @@ function LadderEditor({ habit, onClose }: { habit?: Habit; onClose: () => void }
       return rest;
     });
   });
+  const simple = mode === 'simple';
   const setLevel = (id: string, p: Partial<HabitLevel>) => setLevels(ls => ls.map(l => (l.id === id ? { ...l, ...p } : l)));
   const add = () => {
     if (levels.length >= MAX_LEVELS) return;
@@ -456,25 +487,35 @@ function LadderEditor({ habit, onClose }: { habit?: Habit; onClose: () => void }
     requestAnimationFrame(() => { const ins = listRef.current?.querySelectorAll<HTMLInputElement>('.lad-ed-detail'); ins?.[ins.length - 1]?.focus(); });
   };
   const applyTemplate = (t: typeof TEMPLATES[number]) => {
-    setName(t.name); setEmoji(t.emoji); setKind(t.kind);
-    setLevels(t.levels.map(([n, d]) => ({ id: uid(), name: n, detail: d })));
+    setName(t.name); setEmoji(t.emoji); setKind(t.kind); setMode(t.mode ?? 'levels');
+    if (t.weekly) { setFreq('week'); setTimes(t.weekly); } else setFreq('days');
+    if (t.levels.length) setLevels(t.levels.map(([n, d]) => ({ id: uid(), name: n, detail: d })));
   };
-  const ok = name.trim().length > 0 && levels.length > 0 && days.length > 0;
+  const ok = name.trim().length > 0 && (simple || levels.length > 0) && (freq === 'week' || days.length > 0);
   const save = () => {
     setTried(true);
     if (!ok) return;
     // "Level 3" left as-is stays a default name, so it renumbers when levels move
-    const clean = levels.map((l, i) => ({ ...l, name: /^level \d+$/i.test(l.name.trim()) ? `Level ${i + 1}` : l.name.trim(), detail: l.detail.trim() }));
+    const named = levels.map((l, i) => ({ ...l, name: /^level \d+$/i.test(l.name.trim()) ? `Level ${i + 1}` : l.name.trim(), detail: l.detail.trim() }));
+    // on/off habits have exactly one level (its id is kept so earlier logs stay as done)
+    const clean = simple ? [{ id: habit?.levels[0]?.id ?? levels[0]?.id ?? uid(), name: kind === 'break' ? 'Held off' : 'Done', detail: '' }] : named;
+    const fields = {
+      name: name.trim(), emoji, kind, mode,
+      days: freq === 'week' ? [0, 1, 2, 3, 4, 5, 6] : days.slice().sort(),
+      weeklyTarget: freq === 'week' ? times : 0,
+      skipLabel: simple ? '' : skip.trim(),
+      levels: clean,
+    };
     if (habit) {
       remapLogs(habit, clean, st.habitLogs, st.logHabit);
-      st.updateHabit(habit.id, { name: name.trim(), emoji, kind, days: days.slice().sort(), levels: clean });
+      st.updateHabit(habit.id, fields);
       toast.show('Ladder saved', { icon: 'checkCircle' });
-      onClose();
     } else {
-      const h = st.addHabit({ name: name.trim(), emoji, kind, days: days.slice().sort(), levels: clean });
-      onClose();
-      nav(`/ladders/${h.id}`);
+      st.addHabit(fields);
+      // stay on the list so you can keep adding
+      toast.show(`“${fields.name}” added`, { icon: 'checkCircle' });
     }
+    onClose();
   };
   const fresh = !habit && !name.trim();
   return (
@@ -483,27 +524,43 @@ function LadderEditor({ habit, onClose }: { habit?: Habit; onClose: () => void }
       {fresh && <div className="lad-ed-tpl">
         <span className="t-ls c-muted">Start from</span>
         <div className="lad-ed-tpls">
-          {TEMPLATES.map(t => <button key={t.name} className="lad-tpl state" onClick={() => applyTemplate(t)}><span className="emoji">{t.emoji}</span><span className="t-ls">{t.name}</span></button>)}
+          {TEMPLATES.map(t => <button key={t.name} className="lad-tpl state" onClick={() => applyTemplate(t)}><Glyph v={t.emoji} /><span className="t-ls">{t.name}</span></button>)}
         </div>
       </div>}
       <div className="lad-ed-name">
-        <button className="lad-ed-emoji state" onClick={e => ea.open(e)} aria-label="Change icon" data-tip="Change icon"><span className="emoji">{emoji}</span></button>
+        <button className="lad-ed-emoji state" onClick={e => ea.open(e)} aria-label="Change icon" data-tip="Change icon"><Glyph v={emoji} /></button>
         <input className={cx('lad-ed-title', tried && !name.trim() && 'bad')} value={name} onChange={e => setName(e.target.value)} placeholder="Name the habit" aria-label="Habit name" autoFocus={!habit} spellCheck />
       </div>
       <div className="ijs-seg lad-ed-kind"><Seg value={kind} onChange={setKind} items={[{ value: 'build', label: 'Build a habit', icon: 'arrowUp' }, { value: 'break', label: 'Break a habit', icon: 'close' }]} /></div>
 
       <div className="lad-ed-sec">
-        <span className="t-ls">Days</span>
-        <div className="ijs-days">
-          {WEEKDAY_SHORT.map((l, i) => (
-            <button key={i} className={cx('ijs-day state', days.includes(i) && 'on')} aria-pressed={days.includes(i)} aria-label={DAY_NAMES[i]}
-              onClick={() => setDays(days.includes(i) ? days.filter(x => x !== i) : [...days, i].sort())}>{l}</button>
-          ))}
-        </div>
-        {tried && !days.length && <span className="t-bs c-error">Pick at least one day.</span>}
+        <span className="t-ls">Type</span>
+        <div className="ijs-seg"><Seg value={mode} onChange={setMode} items={[{ value: 'levels', label: 'With levels' }, { value: 'simple', label: 'On or off' }]} /></div>
+        <span className="t-bs c-muted">{simple ? 'One tap: done, or not. For things like brushing every night or updating your finance tracker.' : 'Several levels, from the smallest version up to the whole thing.'}</span>
       </div>
 
       <div className="lad-ed-sec">
+        <span className="t-ls">How often</span>
+        <div className="ijs-seg"><Seg value={freq} onChange={setFreq} items={[{ value: 'days', label: 'On certain days' }, { value: 'week', label: 'Times a week' }]} /></div>
+        {freq === 'days' ? <>
+          <div className="ijs-days">
+            {WEEKDAY_SHORT.map((l, i) => (
+              <button key={i} className={cx('ijs-day state', days.includes(i) && 'on')} aria-pressed={days.includes(i)} aria-label={DAY_NAMES[i]}
+                onClick={() => setDays(days.includes(i) ? days.filter(x => x !== i) : [...days, i].sort())}>{l}</button>
+            ))}
+          </div>
+          {tried && !days.length && <span className="t-bs c-error">Pick at least one day.</span>}
+        </> : <>
+          <div className="ijs-days" role="radiogroup" aria-label="Times a week">
+            {[1, 2, 3, 4, 5, 6, 7].map(n => (
+              <button key={n} role="radio" aria-checked={times === n} className={cx('ijs-day state tnum', times === n && 'on')} onClick={() => setTimes(n)}>{n}</button>
+            ))}
+          </div>
+          <span className="t-bs c-muted">{times} {times === 1 ? 'time' : 'times'} a week, on any days. Miss a day and you can make it up the next. Your streak counts weeks that hit {times}.</span>
+        </>}
+      </div>
+
+      {!simple && <div className="lad-ed-sec">
         <span className="row"><span className="t-ls grow">Levels</span><span className="t-bs c-muted tnum">{levels.length} of {MAX_LEVELS}</span></span>
         <span className="t-bs c-muted">{kind === 'break'
           ? 'Level 1 is the loosest limit you can keep on a bad day. The top level is the goal.'
@@ -522,7 +579,13 @@ function LadderEditor({ habit, onClose }: { habit?: Habit; onClose: () => void }
           ))}
         </div>
         <button className="ijs-addq state" onClick={add} disabled={levels.length >= MAX_LEVELS}><Icon name="add" />{levels.length >= MAX_LEVELS ? '10 levels is the most' : 'Add a harder level'}</button>
-      </div>
+      </div>}
+
+      {!simple && <div className="lad-ed-sec">
+        <span className="t-ls">When you miss it</span>
+        <Field value={skip} onChange={v => setSkip(v.slice(0, 40))} placeholder={skipLabel({ kind, skipLabel: '' } as Habit)} label="Button says" />
+        <span className="t-bs c-muted">{kind === 'break' ? 'Your own words for slipping, e.g. “Gave in”, “Had junk food”.' : 'Your own words for missing it, e.g. “Skipped workout”, “Slept after 11:30”.'}</span>
+      </div>}
 
       <div className="dialog-actions">
         {tried && !name.trim() && <span className="t-bs c-error">Give it a name.</span>}

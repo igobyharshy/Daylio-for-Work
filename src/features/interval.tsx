@@ -1,4 +1,4 @@
-// Experimental · Interval journal (the "alarm clock method").
+// Experimental · the alarm clock method (once called the interval journal).
 // Every hour (or at set times) Ontrack asks what you did and what's next, to pull you back when you drift.
 // - Notification style: a notification (and an in-app prompt while Ontrack is open, on any device).
 // - Alarm style (Android app): rings, fills the screen even when locked; strict mode keeps you on the check-in
@@ -12,13 +12,17 @@ import { fromMin as fromMinutes, ijLatest, ijNext, ijSlots, slotLabel, wordCount
 import { IntervalAlarm, nativeIJ, type IJPermissionKind, type IJPermissions } from '../lib/ijnative';
 import { needsReflection } from '../lib/select';
 import { checkinTrackers } from '../lib/trackers';
+import type { TrackerValue, TrackerValues } from '../lib/trackers';
+import { isFor, skipLabel, isSimple, logMap, levelName } from '../lib/habits';
 import { isDone, isOverdue, todayISO, uid, WEEKDAY_SHORT } from '../lib/time';
 import type { Task } from '../lib/types';
 import { Btn, IBtn, MenuList, Popover, Seg, Switch, cx } from '../ui/kit';
 import { Icon } from '../ui/Icon';
 import { TimeInput } from '../ui/pickers';
 import { useToast } from '../ui/Toast';
-import { CheckinDialog } from './trackers';
+import { TrackerInput } from './trackers';
+import { Rungs, onLabel } from './ladders';
+import { Glyph } from '../ui/Glyph';
 import { useDragSort } from './dnd';
 import { useNavigate } from 'react-router-dom';
 import { useIsMobile } from '../lib/native';
@@ -110,13 +114,16 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
   const [vals, setVals] = useState<Record<string, string>>({});
   const [why, setWhy] = useState<Record<string, string>>({});
   const [mistake, setMistake] = useState('');
-  const [checkinOpen, setCheckinOpen] = useState(false);
+  const [step, setStep] = useState<'main' | 'checkin' | 'ladders'>('main');
   const [flash, setFlash] = useState<string | null>(null);
   const slotDate = new Date(a.slot);
   const today = todayISO();
   const trackers = checkinTrackers(st.settings.trackers);
   const ck = st.checkinFor(today);
   const needCheckin = c.checkin !== 'off' && trackers.length > 0 && !ck?.skipped && trackers.some(t => ck?.values[t.id] == null);
+  const ladderOn = !!st.settings.experimental?.ladders;
+  const dueHabits = st.habits.filter(h => !h.archived && isFor(h, today));
+  const needLadders = ladderOn && c.ladders !== 'off' && dueHabits.some(h => !st.habitLogs.some(l => l.habitId === h.id && l.day === today));
   const over: Task[] = useMemo(() => {
     if (c.overRun === 'off') return [];
     const r = needsReflection(st.tasks);
@@ -170,6 +177,7 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
   if (c.overRun === 'must') over.forEach(t => { if (wordCount(why[t.id] ?? '') < 3) missing.push({ id: 'o-' + t.id, msg: `Say why “${t.title}” ran over` }); });
   if (c.mistake === 'must' && wordCount(mistake) < 3) missing.push({ id: 'mistake', msg: 'Write down the mistake' });
   if (c.checkin === 'must' && needCheckin) missing.push({ id: 'checkin', msg: 'Do today’s check-in first' });
+  if (c.ladders === 'must' && needLadders) missing.push({ id: 'ladders', msg: 'Log your ladders first' });
 
   const save = () => {
     if (missing.length) {
@@ -212,6 +220,8 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
       {a.preview && <span className="t-bs c-muted">Preview · nothing rings here</span>}
     </div>
   );
+  if (step === 'checkin') return <IJCheckinStep onBack={() => setStep('main')} poke={poke} />;
+  if (step === 'ladders') return <IJLaddersStep onBack={() => setStep('main')} poke={poke} />;
   return (
     <div className="ij" role="dialog" aria-label={c.headline} onKeyDown={poke} onInput={poke} onPointerDown={poke}>
       {alarm && <div className="ij-idle" aria-hidden><i style={{ width: `${left * 100}%` }} className={cx(left < 0.3 && 'low')} /></div>}
@@ -238,7 +248,7 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
           );
         })}
 
-        {(over.length > 0 || c.mistake !== 'off' || needCheckin) && <div className="ij-sep t-ls c-muted">{c.overRun === 'must' || c.mistake === 'must' || c.checkin === 'must' ? 'Also needed' : 'Also, if you like'}</div>}
+        {(over.length > 0 || c.mistake !== 'off' || needCheckin || needLadders) && <div className="ij-sep t-ls c-muted">{c.overRun === 'must' || c.mistake === 'must' || c.checkin === 'must' || c.ladders === 'must' ? 'Also needed' : 'Also, if you like'}</div>}
         {over.map(t => (
           <label key={t.id} id={'ij-o-' + t.id} className={cx('ij-q sm', flash === 'o-' + t.id && 'flash')}>
             <span className="ij-qtitle t-ts"><Icon name="warn" size={16} style={{ color: 'var(--tertiary)' }} />Why did “{t.title}” run over?</span>
@@ -255,14 +265,88 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
           <div id="ij-checkin" className={cx('ij-row', flash === 'checkin' && 'flash')}>
             <Icon name="sun" style={{ color: 'var(--primary)' }} />
             <span className="col grow"><span className="t-ts">Today’s check-in</span><span className="t-bs c-muted">{c.checkin === 'must' ? 'Needed before you save' : 'Not done yet · 10 seconds'}</span></span>
-            <Btn kind="tonal" onClick={() => setCheckinOpen(true)}>Do it</Btn>
+            <Btn kind="tonal" onClick={() => setStep('checkin')}>Do it</Btn>
+          </div>
+        )}
+        {needLadders && (
+          <div id="ij-ladders" className={cx('ij-row', flash === 'ladders' && 'flash')}>
+            <Icon name="ladder" style={{ color: 'var(--primary)' }} />
+            <span className="col grow"><span className="t-ts">Ladders</span><span className="t-bs c-muted">{c.ladders === 'must' ? 'Needed before you save' : `${dueHabits.filter(h => !st.habitLogs.some(l => l.habitId === h.id && l.day === today)).length} not logged yet`}</span></span>
+            <Btn kind="tonal" onClick={() => setStep('ladders')}>Do it</Btn>
           </div>
         )}
         <div className="ij-foot">
           <button className={cx('ij-save state', missing.length > 0 && 'wait')} aria-disabled={!!missing.length} onClick={save}>Save</button>
         </div>
       </div>
-      {checkinOpen && <CheckinDialog onClose={() => setCheckinOpen(false)} />}
+    </div>
+  );
+}
+
+/** Check-in inside the alarm flow: its own screen with a back button, then you're back on the questions. */
+function IJCheckinStep({ onBack, poke }: { onBack: () => void; poke: () => void }) {
+  const st = useStore();
+  const toast = useToast();
+  const day = todayISO();
+  const trackers = checkinTrackers(st.settings.trackers);
+  const [values, setValues] = useState<TrackerValues>(st.checkinFor(day)?.values ?? {});
+  const set = (id: string, v: TrackerValue | undefined) => { poke(); setValues(x => { const n = { ...x }; if (v == null) delete n[id]; else n[id] = v; return n; }); };
+  return (
+    <div className="ij" role="dialog" aria-label="Today’s check-in" onKeyDown={poke} onInput={poke} onPointerDown={poke}>
+      <div className="ij-form">
+        <header className="ij-head">
+          <IBtn icon="back" label="Back" onClick={onBack} />
+          <div className="col grow" style={{ minWidth: 0 }}><h1 className="t-hs">Today’s check-in</h1></div>
+        </header>
+        {trackers.map(t => (
+          <div key={t.id} className="ij-step-card">
+            <div className="row gap-8"><Icon name={t.icon} size={18} style={{ color: 'var(--on-surface-variant)' }} /><span className="t-ts grow">{t.question || t.name}</span></div>
+            <TrackerInput t={t} value={values[t.id]} onChange={v => set(t.id, v)} size="lg" />
+          </div>
+        ))}
+        <div className="ij-foot ij-foot-2">
+          <Btn kind="text" onClick={() => { st.skipCheckin(day); onBack(); }}>Skip today</Btn>
+          <button className="ij-save state" onClick={() => { st.saveCheckin(day, values); toast.show('Check-in saved', { icon: 'checkCircle', duration: 2000 }); onBack(); }}>Save</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Ladders inside the alarm flow: tap the level you reached for each habit (saved as you tap), then go back. */
+function IJLaddersStep({ onBack, poke }: { onBack: () => void; poke: () => void }) {
+  const st = useStore();
+  const day = todayISO();
+  const due = st.habits.filter(h => !h.archived && isFor(h, day)).sort((a, b) => a.sort - b.sort);
+  return (
+    <div className="ij" role="dialog" aria-label="Ladders" onKeyDown={poke} onInput={poke} onPointerDown={poke}>
+      <div className="ij-form">
+        <header className="ij-head">
+          <IBtn icon="back" label="Back" onClick={onBack} />
+          <div className="col grow" style={{ minWidth: 0 }}><h1 className="t-hs">Ladders</h1><span className="t-bs c-muted">Tap the level you reached today. It saves as you tap.</span></div>
+        </header>
+        {!due.length && <span className="t-bm c-muted">Nothing is due today.</span>}
+        {due.map(h => {
+          const log = logMap(st.habitLogs, h.id).get(day);
+          const simple = isSimple(h);
+          const set = (k: number | null) => { poke(); st.logHabit(h.id, day, k); };
+          return (
+            <div key={h.id} className="ij-step-card">
+              <div className="row gap-8"><Glyph v={h.emoji} style={{ fontSize: 20 }} /><span className="t-tm grow">{h.name}</span>
+                {log && <span className={cx('t-bs', log.level <= 0 ? 'c-error' : 'c-muted')}>{log.level <= 0 ? skipLabel(h) : simple ? 'Done' : levelName(h, log.level)}</span>}</div>
+              {simple
+                ? <button className={cx('lad-on state', log && log.level > 0 && 'on')} aria-pressed={!!log && log.level > 0} onClick={() => set(log && log.level > 0 ? null : 1)}>
+                    <Icon name={log && log.level > 0 ? 'checkCircle' : 'circle'} size={22} />{onLabel(h, !!log && log.level > 0)}
+                  </button>
+                : <>
+                    <Rungs h={h} value={log?.level} onPick={k => set(log?.level === k ? null : k)} />
+                    <div className="row"><button className={cx('lad-skip state t-ls', log && log.level <= 0 && 'on')} aria-pressed={!!log && log.level <= 0} onClick={() => set(log && log.level <= 0 ? null : 0)}><Icon name="close" size={16} /><span className="ellipsis">{skipLabel(h)}</span></button></div>
+                  </>}
+            </div>
+          );
+        })}
+        <div className="ij-foot"><button className="ij-save state" onClick={onBack}>Done</button></div>
+      </div>
     </div>
   );
 }
@@ -296,7 +380,7 @@ function Select<T extends string | number>({ value, items, onChange, label }: { 
 function Section({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) {
   return (
     <section className="ijs-sec">
-      <header><h3 className="t-ts">{title}</h3>{sub && <p className="t-bs c-muted">{sub}</p>}</header>
+      <header><h3 className="t-tl ijs-sec-t">{title}</h3>{sub && <p className="t-bs c-muted">{sub}</p>}</header>
       <div className="ijs-body">{children}</div>
     </section>
   );
@@ -373,8 +457,8 @@ export function ExperimentalSettings() {
       <div className="set-card ijs-card">
         <label className="ijs-hero">
           <span className="ijs-ic"><Icon name="alarmOn" /></span>
-          <span className="ijs-text"><span className="t-tm">Interval journal</span><span className="t-bm c-muted">At set times through the day, write what you did and what you’ll do next. It pulls you back when an hour slips away.</span></span>
-          <Switch on={c.on} onChange={v => { if (v) try { localStorage.setItem(LAST_KEY, String(Date.now())); } catch { /* ignore */ } set({ on: v }); }} label="Interval journal" />
+          <span className="ijs-text"><span className="t-tm">Alarm clock method</span><span className="t-bm c-muted">At set times through the day, write what you did and what you’ll do next. It pulls you back when an hour slips away.</span></span>
+          <Switch on={c.on} onChange={v => { if (v) try { localStorage.setItem(LAST_KEY, String(Date.now())); } catch { /* ignore */ } set({ on: v }); }} label="Alarm clock method" />
         </label>
 
         {c.on && <>
@@ -456,10 +540,11 @@ export function ExperimentalSettings() {
             <button className="ijs-addq state" onClick={() => set({ fields: [...c.fields, { id: uid(), title: '', prompt: '', minWords: 0, required: false }] })}><Icon name="add" />Add a question</button>
           </Section>
 
-          <Section title="Also ask" sub="Only shows up when it applies.">
+          <Section title="Also ask in the check-in" sub="Each one only shows up when it applies. Required means you can’t save without it.">
             <Field label="Today’s check-in" sub="If you haven’t done it yet"><div className="ijs-seg"><Seg value={c.checkin} items={MODES} onChange={v => set({ checkin: v })} /></div></Field>
             <Field label="Tasks that ran over" sub="Over the estimate, or past a due time"><div className="ijs-seg"><Seg value={c.overRun} items={MODES} onChange={v => set({ overRun: v })} /></div></Field>
             <Field label="A mistake to learn from"><div className="ijs-seg"><Seg value={c.mistake} items={MODES} onChange={v => set({ mistake: v })} /></div></Field>
+            {!!st.settings.experimental?.ladders && <Field label="Ladders" sub="Habits you haven’t logged today"><div className="ijs-seg"><Seg value={c.ladders} items={MODES} onChange={v => set({ ladders: v })} /></div></Field>}
           </Section>
 
           <div className="ijs-try">

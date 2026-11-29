@@ -1,3 +1,4 @@
+import { emojiText } from '../ui/Glyph';
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, useEffect } from 'react';
 import { useStore, useNow } from '../lib/store';
 import { useUI } from '../app/ui';
@@ -459,7 +460,7 @@ function TaskLane({ r, mode, rowH, X, now, live, drag, onPlanDown, onActDown, on
         <Icon name={done ? 'checkCircle' : t.runStartedAt ? 'play' : 'circle'} size={18} style={{ color: done || t.runStartedAt ? 'var(--primary)' : 'var(--outline)' }} />
         <span className="col" style={{ minWidth: 0 }}>
           <span className={cx('t-bm ellipsis', done && 'c-muted')} style={{ textDecoration: done ? 'line-through' : undefined }}>{t.title || 'Untitled task'}</span>
-          <span className="t-bs c-muted ellipsis">{p && !p.isInbox ? `${p.emoji} ${p.name}` : sub}{p && !p.isInbox && sub ? ` · ${sub}` : ''}</span>
+          <span className="t-bs c-muted ellipsis">{p && !p.isInbox ? `${emojiText(p.emoji)} ${p.name}`.trim() : sub}{p && !p.isInbox && sub ? ` · ${sub}` : ''}</span>
         </span>
       </button>
       <div className="tl-lane">

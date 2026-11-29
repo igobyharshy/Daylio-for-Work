@@ -1,3 +1,4 @@
+import { emojiText } from '../ui/Glyph';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore, useNow } from '../lib/store';
@@ -51,7 +52,7 @@ export function FocusTimer({ onClose }: { onClose: () => void }) {
   const p = st.projectById(t.projectId);
   const rem = remainingMs(t, now);
   const sub = !t.estimateMin ? 'elapsed · no estimate' : v.sub;
-  const meta = [p ? `${p.emoji} ${p.name}` : null, running && t.estimateMin && rem > 0 ? `done by ${fmtClock(new Date(now + rem))}` : null].filter(Boolean).join(' · ');
+  const meta = [p ? `${emojiText(p.emoji)} ${p.name}`.trim() : null, running && t.estimateMin && rem > 0 ? `done by ${fmtClock(new Date(now + rem))}` : null].filter(Boolean).join(' · ');
 
   return createPortal(
     <div className={cx('focus', amber && 'amber', calm && 'calm')} role="dialog" aria-label="Focus timer" onPointerDown={wake}>

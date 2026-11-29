@@ -116,6 +116,12 @@ export interface Habit {
   archived: boolean;
   sort: number;
   createdAt: string;
+  /** 'levels': a ladder of levels. 'simple': just on or off (one level) */
+  mode: 'levels' | 'simple';
+  /** 0 = on the chosen weekdays. 1–7 = that many times a week, on any days */
+  weeklyTarget: number;
+  /** what the "missed it" button says, e.g. "Skipped workout". Empty = a default for build / break */
+  skipLabel: string;
 }
 /** one per habit per day: the level reached (0 = didn't do it) */
 export interface HabitLog { id: ID; habitId: ID; day: string; level: number; note: string; createdAt: string }
@@ -217,7 +223,7 @@ export function rowFields(s: Pick<Settings, 'rowFields'>): RowFieldPref[] {
   return [...saved, ...DEFAULT_ROW_FIELDS.filter(d => !saved.some(f => f.id === d.id))];
 }
 
-/** Interval journal (the "alarm clock method"): every hour or at set times, write what you did and what's next. */
+/** The alarm clock method (once called the interval journal): every hour or at set times, write what you did and what's next. */
 export type ExtraMode = 'off' | 'ask' | 'must';
 export interface IJField { id: string; title: string; prompt: string; minWords: number; required: boolean }
 export interface IntervalJournal {
@@ -241,6 +247,8 @@ export interface IntervalJournal {
   checkin: ExtraMode;
   overRun: ExtraMode;
   mistake: ExtraMode;
+  /** habits (Ladders) not yet logged today */
+  ladders: ExtraMode;
   /** journal tag the answers are saved with */
   tag: string;
 }
@@ -252,7 +260,7 @@ export const DEFAULT_IJ: IntervalJournal = {
     { id: 'did', title: 'What did you do this hour?', prompt: 'Be honest. Drifted? Say so.', minWords: 10, required: true },
     { id: 'next', title: 'What will you do next hour?', prompt: 'One clear thing.', minWords: 5, required: true },
   ],
-  checkin: 'ask', overRun: 'ask', mistake: 'ask', tag: 'Interval',
+  checkin: 'ask', overRun: 'ask', mistake: 'ask', ladders: 'ask', tag: 'Interval',
 };
 export function ijConfig(s: Pick<Settings, 'experimental'>): IntervalJournal {
   const v = s.experimental?.intervalJournal ?? {};

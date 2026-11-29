@@ -9,6 +9,8 @@ import type { Cover, Project } from '../lib/types';
 import { ProjectCalendar } from './planner';
 import { Icon } from '../ui/Icon';
 import { Btn, Chip, Confirm, Dialog, Field, IBtn, Lin, MenuList, Pill, Popover, Ring, Seg, Switch, Tag, cx, useAnchor, Empty } from '../ui/kit';
+import { Glyph } from '../ui/Glyph';
+import { IconPicker } from '../ui/IconPicker';
 import { Calendar, TimeInput } from '../ui/pickers';
 import { AddTaskBar, TaskBoard, TaskGroups, FilterButton, FilterChips, applyTaskFilter, EMPTY_FILTER, toneDot, type TaskFilter } from './tasks';
 import { SampleBanner } from './common';
@@ -75,16 +77,7 @@ export function StatusMenu({ anchor, onClose, value, onPick }: { anchor: HTMLEle
 }
 
 export function EmojiPicker({ anchor, onClose, onPick, value, list = EMOJIS }: { anchor: HTMLElement | null; onClose: () => void; onPick: (e: string) => void; value?: string; list?: string[] }) {
-  return (
-    <Popover anchor={anchor} onClose={onClose}>
-      <div className="menu" style={{ padding: 12, width: 'auto' }}>
-        <div className="t-lm c-muted" style={{ padding: '0 4px 8px' }}>Icon</div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 40px)', gap: 4 }}>
-          {list.map(e => <button key={e} className={cx('ibtn state emoji', e === value && 'selected')} style={{ fontSize: 22 }} onClick={() => { onPick(e); onClose(); }} aria-label={`Icon ${e}`} aria-pressed={e === value}>{e}</button>)}
-        </div>
-      </div>
-    </Popover>
-  );
+  return <IconPicker anchor={anchor} onClose={onClose} onPick={onPick} value={value} suggested={list} />;
 }
 function CoverPicker({ anchor, onClose, onPick, value }: { anchor: HTMLElement | null; onClose: () => void; onPick: (c: Cover) => void; value: Cover }) {
   return (
@@ -136,7 +129,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
         </div>
         <button onClick={e => ea.open(e)} aria-label="Change icon" data-tip="Change icon"
           style={{ position: 'absolute', left: 24, top: 92, width: 72, height: 72, borderRadius: 16, background: 'var(--surface-lowest)', boxShadow: 'var(--elev-2)', display: 'grid', placeItems: 'center' }}>
-          <span className="emoji" style={{ fontSize: 36 }}>{emoji}</span>
+          <Glyph v={emoji} style={{ fontSize: 36 }} />
           <span style={{ position: 'absolute', right: -6, bottom: -6, width: 28, height: 28, borderRadius: 14, background: 'var(--primary)', color: 'var(--on-primary)', display: 'grid', placeItems: 'center' }}><Icon name="edit" size={16} /></span>
         </button>
       </div>
@@ -310,7 +303,7 @@ function ProjectTable({ list, acts }: { list: Project[]; acts: ReturnType<typeof
         const pr = projectProgress(st.tasks, p);
         return (
           <div key={p.id} role="button" tabIndex={0} className={cx('proj-row state row gap-12', p.archived && 'archived')} onClick={() => nav(`/projects/${p.id}`)} style={{ minHeight: 64, paddingLeft: 10 }}>
-            <span className="emoji" style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 20, background: coverColor[p.cover]?.[0], flex: 'none' }}>{p.emoji}</span>
+            <Glyph v={p.emoji} style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 20, background: coverColor[p.cover]?.[0], flex: 'none' }} />
             <span className="col grow" style={{ minWidth: 0, gap: 2 }}>
               <span className="row gap-6" style={{ minWidth: 0 }}><span className="t-tm ellipsis" style={{ fontSize: 15 }}>{p.name}</span>{p.isInbox && <Tag kind="pc">default</Tag>}{p.archived && <Tag>Archived</Tag>}</span>
               <span className="meta">
@@ -338,7 +331,7 @@ function ProjectTable({ list, acts }: { list: Project[]; acts: ReturnType<typeof
           <div key={p.id} role="button" tabIndex={0} className={cx('proj-row state', p.archived && 'archived')} onClick={() => nav(`/projects/${p.id}`)} onKeyDown={e => { if (e.key === 'Enter') nav(`/projects/${p.id}`); }}
             style={{ display: 'grid', gridTemplateColumns: cols, gap: 16, alignItems: 'center' }}>
             <span className="row gap-12" style={{ minWidth: 0 }}>
-              <span className="emoji" style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 20, background: coverColor[p.cover]?.[0], flex: 'none' }}>{p.emoji}</span>
+              <Glyph v={p.emoji} style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 20, background: coverColor[p.cover]?.[0], flex: 'none' }} />
               <span className="t-tm ellipsis">{p.name}</span>{p.isInbox && <Tag kind="pc">default</Tag>}{p.archived && <Tag>Archived</Tag>}
             </span>
             <span className="row gap-6" style={{ flexWrap: 'wrap' }}>{p.tags.length ? p.tags.map(t => <Tag key={t}>{t}</Tag>) : <span className="c-faint">—</span>}</span>
@@ -365,9 +358,9 @@ export function ProjectCard({ p, onClick, compact, acts }: { p: Project; onClick
         <div className="row gap-6 t-lm" style={{ height: 36, padding: '0 4px 0 12px', background: coverColor[p.cover]?.[0], color: coverColor[p.cover]?.[1] }}><Icon name="event" size={16} /><span className="grow">{datesText(p) ?? 'No dates'}</span><ProjectMore p={p} acts={acts} sm /></div>
       ) : <div className="row" style={{ height: 88, background: coverColor[p.cover]?.[0], justifyContent: 'flex-end', alignItems: 'flex-start', padding: 8 }}><ProjectMore p={p} acts={acts} /></div>}
       <div className="col gap-8" style={{ padding: compact ? 12 : '0 16px 16px', position: 'relative', flex: 1 }}>
-        {compact ? <span className="row gap-8"><span className="emoji" style={{ fontSize: 18 }}>{p.emoji}</span><span className="t-ts">{p.name}</span></span> : (
+        {compact ? <span className="row gap-8"><Glyph v={p.emoji} style={{ fontSize: 18 }} /><span className="t-ts">{p.name}</span></span> : (
           <>
-            <span className="emoji" style={{ width: 48, height: 48, marginTop: -24, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 24, background: 'var(--surface-lowest)', boxShadow: 'var(--elev-1)' }}>{p.emoji}</span>
+            <Glyph v={p.emoji} style={{ width: 48, height: 48, marginTop: -24, borderRadius: 12, display: 'grid', placeItems: 'center', fontSize: 24, background: 'var(--surface-lowest)', boxShadow: 'var(--elev-1)' }} />
             <span className="row gap-8"><span className="t-tm">{p.name}</span>{p.isInbox && <Tag kind="pc">default</Tag>}{p.archived && <Tag>Archived</Tag>}</span>
           </>
         )}
@@ -447,7 +440,7 @@ export function ProjectPage() {
 
   return (
     <>
-      <div className="breadcrumb"><button className="state" onClick={() => nav('/projects')}>Projects</button><Icon name="chevRight" /><span className="row gap-6"><span className="emoji">{p.emoji}</span>{p.name}</span></div>
+      <div className="breadcrumb"><button className="state" onClick={() => nav('/projects')}>Projects</button><Icon name="chevRight" /><span className="row gap-6"><Glyph v={p.emoji} />{p.name}</span></div>
       {p.archived && (
         <div className="plan-line"><Icon name="inbox" /><span className="t-bm grow">This project is archived. Its tasks are off My Day and won’t send reminders.</span><Btn kind="tonal" onClick={() => acts.archive(p)}>Unarchive</Btn></div>
       )}
@@ -457,7 +450,7 @@ export function ProjectPage() {
             <Btn kind="elevated" icon="palette" onClick={e => ca.open(e as any)}>Cover</Btn>
           </div>
           <button onClick={e => ea.open(e)} aria-label="Change icon" data-tip="Change icon" style={{ position: 'absolute', left: 20, bottom: -22, width: 52, height: 52, borderRadius: 12, background: 'var(--surface-lowest)', boxShadow: 'var(--elev-2)', display: 'grid', placeItems: 'center' }}>
-            <span className="emoji" style={{ fontSize: 28 }}>{p.emoji}</span>
+            <Glyph v={p.emoji} style={{ fontSize: 28 }} />
           </button>
         </div>
       )}

@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase';
 import { useUI } from './ui';
 import { Icon } from '../ui/Icon';
 import { Btn, Chip, IBtn, Popover, Tag, cx, useAnchor, type Placement } from '../ui/kit';
+import { Glyph } from '../ui/Glyph';
 import { needsReflection, tagChipTone } from '../lib/select';
 import { TimerChip } from '../features/common';
 import { ACCENTS } from '../lib/accents';
@@ -236,7 +237,7 @@ export function SearchOverlay({ onClose }: { onClose: () => void }) {
     });
     if (kind === 'all' || kind === 'projects') st.projects.filter(p => p.name.toLowerCase().includes(ql) || p.tags.some(t => t.toLowerCase().includes(ql))).slice(0, kind === 'all' ? 3 : 30).forEach(p => {
       const open = st.tasks.filter(t => t.projectId === p.id && !t.finishedAt).length;
-      out.push({ kind: 'projects', id: p.id, title: p.name, sub: [p.archived ? 'Archived' : null, `${open} open`, p.tags.join(', ')].filter(Boolean).join(' · '), lead: <span className="emoji" style={{ fontSize: 20, width: 24, textAlign: 'center' }}>{p.emoji}</span>, go: () => nav(`/projects/${p.id}`) });
+      out.push({ kind: 'projects', id: p.id, title: p.name, sub: [p.archived ? 'Archived' : null, `${open} open`, p.tags.join(', ')].filter(Boolean).join(' · '), lead: <Glyph v={p.emoji} style={{ fontSize: 20, width: 24, textAlign: 'center' }} />, go: () => nav(`/projects/${p.id}`) });
     });
     if (kind === 'all' || kind === 'journal') st.entries.filter(e => e.body.toLowerCase().includes(ql) || e.tags.some(t => t.toLowerCase().includes(ql))).slice(0, kind === 'all' ? 4 : 30).forEach(e => {
       out.push({ kind: 'journal', id: e.id, title: e.body, sub: [fmtDayShort(e.whenAt), ...e.tags].join(' · '), lead: <Icon name="draw" style={{ color: 'var(--tertiary)' }} />, go: () => { nav('/journal'); ui.openEntry(e.id); } });

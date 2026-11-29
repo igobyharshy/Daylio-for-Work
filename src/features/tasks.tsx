@@ -6,6 +6,7 @@ import { rowFields } from '../lib/types';
 import { PastedList, useListPaste } from '../ui/paste';
 import { Icon } from '../ui/Icon';
 import { Btn, Chip, Dialog, Seg, Field, IBtn, MenuList, Popover, Switch, Tag, cx, useAnchor, type MenuItemDef, TONES, PopOutBtn } from '../ui/kit';
+import { Glyph } from '../ui/Glyph';
 import { DuePicker, EstimateDialog, DateTimePicker, remindOptions } from '../ui/pickers';
 import { useToast } from '../ui/Toast';
 import {
@@ -20,7 +21,7 @@ import { useIsMobile } from '../lib/native';
 // ---------- small pieces ----------
 export function ProjectLabel({ p, muted }: { p?: Project; muted?: boolean }) {
   if (!p) return null;
-  return <span className={cx('m', muted && 'c-muted')}><span className="emoji" style={{ fontSize: 14 }}>{p.emoji}</span>{p.name}</span>;
+  return <span className={cx('m', muted && 'c-muted')}><Glyph v={p.emoji} style={{ fontSize: 14 }} />{p.name}</span>;
 }
 export function Meta({ children }: { children: ReactNode[] }) {
   const items = children.filter(Boolean);
@@ -175,7 +176,7 @@ function PhoneLine({ t, now, overdue, showProject = true }: { t: Task; now: numb
   const fields = rowFields(settings).filter(f => f.on).map(f => f.id);
   const parts: ReactNode[] = [];
   for (const f of fields) {
-    if (f === 'project') { const p = st.projectById(t.projectId); if (showProject && p) parts.push(<span key={f} className="lp proj"><span className="emo">{p.emoji}</span>{p.name}</span>); continue; }
+    if (f === 'project') { const p = st.projectById(t.projectId); if (showProject && p) parts.push(<span key={f} className="lp proj"><Glyph v={p.emoji} className="emo" />{p.name}</span>); continue; }
     if (done) continue;
     if (f === 'timer' && timing) {
       const paused = running ? '' : 'Paused · ';
@@ -765,7 +766,7 @@ function BoardCard({ t, showProject, now, drag, onOpen, act }: { t: Task; showPr
         <IBtn sm icon="moreV" label="More" className="row-more" onClick={e => { e.stopPropagation(); ma.open(e); }} />
       </div>
       <div className="row gap-8" style={{ flexWrap: 'wrap', paddingLeft: 36 }}>
-        {showProject && p && <span className="t-bs c-muted row gap-4"><span className="emoji">{p.emoji}</span>{p.name}</span>}
+        {showProject && p && <span className="t-bs c-muted row gap-4"><Glyph v={p.emoji} />{p.name}</span>}
         {done ? <OutcomeChips t={t} /> : (
           <>
             <TimeChip t={t} now={now} />

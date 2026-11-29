@@ -72,9 +72,10 @@ function strip(o: Row): Row {
 export const habitFromRow = (r: Row): Habit => ({
   id: r.id, name: r.name ?? '', emoji: r.emoji ?? '🪜', kind: r.kind === 'break' ? 'break' : 'build', levels: Array.isArray(r.levels) ? r.levels : [],
   days: r.days ?? [0, 1, 2, 3, 4, 5, 6], archived: !!r.archived, sort: r.sort ?? 0, createdAt: r.created_at,
+  mode: r.mode === 'simple' ? 'simple' : 'levels', weeklyTarget: r.weekly_target ?? 0, skipLabel: r.skip_label ?? '',
 });
 export const habitToRow = (h: Partial<Habit>): Row => strip({
-  id: h.id, name: h.name, emoji: h.emoji, kind: h.kind, levels: h.levels, days: h.days, archived: h.archived, sort: h.sort, created_at: h.createdAt,
+  id: h.id, name: h.name, emoji: h.emoji, kind: h.kind, levels: h.levels, days: h.days, archived: h.archived, sort: h.sort, created_at: h.createdAt, mode: h.mode, weekly_target: h.weeklyTarget, skip_label: h.skipLabel,
 });
 export const habitLogFromRow = (r: Row): HabitLog => ({ id: r.id, habitId: r.habit_id, day: r.day, level: r.level ?? 0, note: r.note ?? '', createdAt: r.created_at });
 export const habitLogToRow = (l: Partial<HabitLog>): Row => strip({ id: l.id, habit_id: l.habitId, day: l.day, level: l.level, note: l.note, created_at: l.createdAt });

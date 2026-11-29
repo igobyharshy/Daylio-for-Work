@@ -1096,3 +1096,43 @@ body.ij-open { overflow: hidden; }
 .m-more-exp { font: 500 10px/14px var(--font); color: var(--on-surface-variant); margin-top: -4px; }
 .m-more-pin { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 16px; display: grid; place-items: center; color: var(--outline); }
 .m-more-pin.on { color: var(--primary); }
+
+/* ---------- Icon picker (emoji + Material icons, searchable) ---------- */
+.glyph { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
+.glyph-md { flex: none; }
+.menu.ipk { padding: 12px; width: 372px; max-width: calc(100vw - 32px); display: flex; flex-direction: column; gap: 10px; }
+.ipk-top { display: flex; align-items: center; gap: 8px; }
+.ipk-top .seg { flex: none; }
+.ipk-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 8px 0 12px; border-radius: 20px; background: var(--surface-container); color: var(--on-surface-variant); }
+.ipk-search input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; font: inherit; color: var(--on-surface); }
+.ipk-style { display: flex; }
+.ipk-body { height: 280px; overflow-y: auto; margin: 0 -4px; padding: 0 4px; overscroll-behavior: contain; }
+.ipk-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+.ipk-grid .ibtn { width: 100%; font-size: 22px; }
+.ipk-md { color: var(--on-surface); }
+.ipk-h { padding: 4px 4px 6px; }
+.ipk-empty { padding: 24px 4px; text-align: center; }
+@media (max-width: 700px) { .ipk-body { height: 38vh; } }
+
+/* ---------- Ladders: on/off habits, weekly target, drag to sort ---------- */
+.lad-grid .drop-before { box-shadow: -4px 0 0 var(--primary); }
+.lad-grid.drop-end::after { display: none; }
+.lad-grid.drop-end > :last-child { box-shadow: 4px 0 0 var(--primary); }
+.lad-card { cursor: grab; }
+.lad-card.dragging { cursor: grabbing; }
+.lad-on { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 44px; border-radius: 22px; border: 1px solid var(--outline-variant); background: transparent; color: var(--on-surface-variant); font: inherit; font-weight: 500; }
+.lad-on.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.lad-on.big { height: 64px; border-radius: 32px; font-size: 18px; }
+.lad-wk { margin-right: auto; }
+.lad-skip { max-width: 55%; min-width: 0; }
+.lad-skip .ellipsis { min-width: 0; }
+.lad-skip.wide { max-width: none; }
+.lad-ed-sec .field { width: 100%; }
+
+/* alarm clock method: clearer headings, and the check-in / ladders screens inside the alarm flow */
+.ijs-sec-t { color: var(--primary); }
+.ij-step-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 16px; background: var(--surface-low); }
+.ij-foot-2 { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ij-foot-2 .ij-save { flex: 1; max-width: 320px; }
+.lad-card-foot { flex-wrap: wrap; }
+.lad-skip { max-width: 100%; }

@@ -9,6 +9,7 @@ import type { Project, Task } from '../lib/types';
 import { addDays, cap, fmtMin, isDone, isoDate, parseDate, todayISO, totalEstimateMin, weekdayOf } from '../lib/time';
 import { archivedIds, coverColor, isLive, projectProgress } from '../lib/select';
 import { Btn, Chip, IBtn, MenuList, Popover, Seg, cx, useAnchor } from '../ui/kit';
+import { Glyph } from '../ui/Glyph';
 import { Icon } from '../ui/Icon';
 import { useIsMobile } from '../lib/native';
 import { useDragSort } from './dnd';
@@ -191,7 +192,7 @@ function Tray({ tasks, drag, focus, onClose }: { tasks: Task[]; drag: Drag; focu
       <div className="pl-tray-list" data-drop-group="tray">
         {groups.map(g => (
           <div key={g.p?.id ?? 'none'} className="pl-tray-group">
-            {!focus && <div className="pl-tray-ph t-ls"><span className="emoji">{g.p?.emoji ?? '📥'}</span>{g.p?.name ?? 'Inbox'}<span className="c-muted"> · {g.ts.length}</span></div>}
+            {!focus && <div className="pl-tray-ph t-ls"><Glyph v={g.p?.emoji ?? '📥'} />{g.p?.name ?? 'Inbox'}<span className="c-muted"> · {g.ts.length}</span></div>}
             {g.ts.map(t => <TaskChip key={t.id} t={t} drag={drag} tray />)}
           </div>
         ))}
@@ -225,7 +226,7 @@ function TaskChip({ t, drag, tray, compact, day }: { t: Task; drag: Drag; tray?:
           <span className={cx('t-bm ellipsis pl-title', done && 'c-muted')}>{t.title || 'Untitled task'}</span>
           {!compact && (
             <span className="t-bs c-muted ellipsis">
-              {p && !p.isInbox ? <>{p.emoji} {p.name}</> : 'Inbox'}
+              {p && !p.isInbox ? <><Glyph v={p.emoji} /> {p.name}</> : 'Inbox'}
               {t.estimateMin ? ` · ${fmtMin(totalEstimateMin(t))}` : ''}
               {n > 1 ? ` · ${n} days` : ''}
               {tray && t.dueDate ? ` · due ${cap(fmt(t.dueDate, { day: 'numeric', month: 'short' }))}` : ''}
@@ -544,7 +545,7 @@ function ProjectPlanner({ scale, range }: { scale: Scale; range: [string, string
                 return (
                   <div key={p.id} className="gantt-row">
                     <button className="gantt-label state" onClick={() => nav(`/projects/${p.id}`)}>
-                      <span className="emoji">{p.emoji}</span>
+                      <Glyph v={p.emoji} />
                       <span className="col" style={{ minWidth: 0 }}>
                         <span className="t-bm ellipsis">{p.name}</span>
                         <span className="t-bs c-muted ellipsis">{has ? `${cap(fmt(s!, { day: 'numeric', month: 'short' }))} – ${fmt(e!, { day: 'numeric', month: 'short' })}` : 'No dates'}{pr.total ? ` · ${pr.pct}%` : ''}</span>

@@ -501,7 +501,7 @@ export function StoreProvider({ session, children }: { session: Session; childre
   // ---------- Ladders (habits with levels) ----------
   const addHabit = useCallback((h: Partial<Habit>): Habit => {
     const s = stateRef.current;
-    const habit: Habit = { id: uid(), name: '', emoji: '🪜', kind: 'build', levels: [], days: [0, 1, 2, 3, 4, 5, 6], archived: false, sort: (s.habits.reduce((m, x) => Math.max(m, x.sort), 0) || 0) + 1, createdAt: new Date().toISOString(), ...h };
+    const habit: Habit = { id: uid(), name: '', emoji: '🪜', kind: 'build', levels: [], days: [0, 1, 2, 3, 4, 5, 6], archived: false, mode: 'levels', weeklyTarget: 0, skipLabel: '', sort: (s.habits.reduce((m, x) => Math.max(m, x.sort), 0) || 0) + 1, createdAt: new Date().toISOString(), ...h };
     setState(st => ({ ...st, habits: [...st.habits, habit] }));
     write(supabase.from('habits').insert({ ...habitToRow(habit), user_id: userId }));
     return habit;

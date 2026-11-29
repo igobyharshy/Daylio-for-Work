@@ -60,7 +60,13 @@ export function useDragSort(onDrop: (id: string, group: string, beforeId: string
     const zone = under?.closest('[data-drop-group]') as HTMLElement | null;
     if (!zone) { s.target = undefined; return; }
     const items = Array.from(zone.querySelectorAll<HTMLElement>('[data-drag-id]')).filter(n => n !== s.el && n.closest('[data-drop-group]') === zone);
-    const next = items.find(n => { const r = n.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+    let next: HTMLElement | undefined;
+    if (zone.hasAttribute('data-drop-grid')) {
+      // cards in rows and columns: drop before the card whose left half you're over, after it if you're over its right half
+      const hit = items.find(n => { const r = n.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; });
+      if (hit) { const r = hit.getBoundingClientRect(); next = e.clientX < r.left + r.width / 2 ? hit : items[items.indexOf(hit) + 1]; }
+      else next = items.find(n => { const r = n.getBoundingClientRect(); return e.clientY < r.top || (e.clientY <= r.bottom && e.clientX < r.left); });
+    } else next = items.find(n => { const r = n.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
     s.target = { group: zone.dataset.dropGroup!, before: next?.dataset.dragId ?? null };
     zone.classList.add('drop-over');
     if (next) next.classList.add('drop-before'); else zone.classList.add('drop-end');
@@ -97,7 +103,8 @@ export function useDragSort(onDrop: (id: string, group: string, beforeId: string
       if (e.button !== 0) return;
       const t = e.target as HTMLElement;
       const handle = !!t.closest('[data-drag-handle]');
-      if (!handle && t.closest('button, input, textarea, a, [role="button"], .no-drag')) return;
+      const blocker = t.closest('button, input, textarea, a, [role="button"], .no-drag');
+      if (!handle && blocker && !blocker.hasAttribute('data-drag-ok')) return;
       if (e.pointerType !== 'mouse' && !handle) {
         // touch: hold to pick up; moving first means the finger is scrolling
         const el = e.currentTarget, x = e.clientX, y = e.clientY;

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties, forwardRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon, type IconName } from './Icon';
+import { Glyph } from './Glyph';
 import type { Tone } from '../lib/types';
 import { useIsMobile } from '../lib/native';
 
@@ -46,7 +47,7 @@ export function Chip({ children, icon, sel, onClick, onRemove, trail, emoji, ton
       onClick={onClick} style={{ ...style, cursor: onClick ? 'pointer' : undefined }}
       className={cx('chip', onClick && 'state', sel && 'sel', lead && 'has-lead', (onRemove || trail) && 'has-trail', className)}>
       {icon ? <Icon name={icon} /> : sel && !tone ? <Icon name="check" /> : null}
-      {emoji && <span className="emoji" style={{ fontSize: 16 }}>{emoji}</span>}
+      {emoji && <Glyph v={emoji} style={{ fontSize: 16 }} />}
       {children}
       {trail && <Icon name={trail} />}
       {onRemove && <button type="button" className="x" aria-label="Remove" onClick={e => { e.stopPropagation(); onRemove(); }}><Icon name="close" /></button>}
@@ -240,7 +241,7 @@ export function MenuList({ items, onClose, width, header }: { items: MenuItemDef
             className={cx('menu-item state', it.sub && 'two', it.sel && 'sel', it.danger && 'danger')}
             onClick={() => { it.onClick?.(); if (!it.keepOpen) onClose?.(); }}>
             {it.ic && <Icon name={it.ic} />}
-            {it.emoji && <span className="emoji" style={{ fontSize: 18, width: 24, textAlign: 'center' }}>{it.emoji}</span>}
+            {it.emoji && <Glyph v={it.emoji} style={{ fontSize: 18, width: 24, textAlign: 'center' }} />}
             {it.dot && <span style={{ width: 24, display: 'grid', placeItems: 'center' }}><span className="dot" style={{ background: it.dot, width: 10, height: 10, borderRadius: 5 }} /></span>}
             <span className="col grow" style={{ minWidth: 0 }}>
               <span className="ellipsis">{it.t}</span>
