@@ -1136,3 +1136,30 @@ body.ij-open { overflow: hidden; }
 .ij-foot-2 .ij-save { flex: 1; max-width: 320px; }
 .lad-card-foot { flex-wrap: wrap; }
 .lad-skip { max-width: 100%; }
+
+/* ---------- Trackers: compact duration, type picker, preview ---------- */
+.dur { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; width: fit-content; max-width: 100%; }
+.dur-field { display: inline-flex; align-items: center; height: 40px; padding: 0 10px; border-radius: 10px; background: var(--surface-high); }
+.dur-field.empty { opacity: .75; }
+.dur-field input { width: 2.3ch; border: 0; outline: 0; background: transparent; padding: 0; font: 500 18px/24px var(--font); text-align: right; color: var(--on-surface); }
+.dur-field input::placeholder { color: var(--on-surface-variant); opacity: .6; }
+.dur-field span { font: 400 14px/20px var(--font); color: var(--on-surface-variant); margin: 0 8px 0 2px; }
+.dur-field span:last-child { margin-right: 0; }
+.trk-types { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.trk-type { display: flex; align-items: center; justify-content: center; gap: 6px; height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--outline-variant); background: transparent; color: var(--on-surface-variant); font: 500 13px/18px var(--font); white-space: nowrap; }
+.trk-type.on { background: var(--secondary-container); border-color: var(--secondary-container); color: var(--on-secondary-container); }
+.trk-prev-head { flex-wrap: wrap; row-gap: 2px; }
+@media (max-width: 720px) { .trk-types { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* alarm clock method: where it rings, trackers */
+.ijs-phone { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 4px 12px; padding: 12px 14px; border-radius: 12px; background: var(--surface-high); }
+.ijs-phone > .btn { grid-column: 2; justify-self: start; margin-top: 8px; }
+.ijs-phone > .icon, .ijs-phone > svg { flex: none; margin-top: 1px; }
+.ijs-phone.ok > :first-child { color: var(--primary); }
+.ijs-phone.warn { background: var(--tertiary-container); color: var(--on-tertiary-container); }
+.ijs-phone.warn .c-muted { color: inherit; opacity: .85; }
+.ijs-phone a { color: inherit; text-decoration: underline; }
+.ijs-trks { display: flex; flex-direction: column; gap: 6px; }
+.ijs-trk { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 4px 4px 4px 14px; border-radius: 12px; border: 1px solid var(--outline-variant); }
+.ijs-trk > button { padding: 6px 0; border-radius: 8px; }
+.ij-trk { gap: 12px; }

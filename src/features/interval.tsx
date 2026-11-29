@@ -16,16 +16,21 @@ import type { TrackerValue, TrackerValues } from '../lib/trackers';
 import { isFor, skipLabel, isSimple, logMap, levelName } from '../lib/habits';
 import { isDone, isOverdue, todayISO, uid, WEEKDAY_SHORT } from '../lib/time';
 import type { Task } from '../lib/types';
-import { Btn, IBtn, MenuList, Popover, Seg, Switch, cx } from '../ui/kit';
+import { Btn, IBtn, MenuList, Popover, Seg, Switch, cx, useAnchor } from '../ui/kit';
 import { Icon } from '../ui/Icon';
 import { TimeInput } from '../ui/pickers';
 import { useToast } from '../ui/Toast';
-import { TrackerInput } from './trackers';
+import { AddTrackerDialog, EditTrackerDialog, TrackerInput, saveTracker } from './trackers';
 import { Rungs, onLabel } from './ladders';
 import { Glyph } from '../ui/Glyph';
 import { useDragSort } from './dnd';
 import { useNavigate } from 'react-router-dom';
-import { useIsMobile } from '../lib/native';
+import { isNative, useIsMobile } from '../lib/native';
+import type { IJPhoneStatus } from '../lib/types';
+import type { Tracker } from '../lib/trackers';
+
+const APK_URL = 'https://github.com/igobyharshy/Daylio-for-Work/releases/latest/download/Ontrack.apk';
+const PERM_LABEL: Record<string, string> = { notifications: 'Notifications', exactAlarm: 'Alarms & reminders', fullScreen: 'Full-screen alerts', overlay: 'Display over other apps', battery: 'No battery limits' };
 
 const LAST_KEY = 'ot-ij-last';
 type Active = { slot: number; style: 'notify' | 'alarm'; strict: boolean; ringing: boolean; preview?: boolean };
@@ -40,9 +45,31 @@ export function IntervalJournalHost() {
 
   // phone app: hand the schedule to Android (fires with the app closed)
   const sig = JSON.stringify([c.on, c.style, c.strict, c.sound, c.vibrate, ijSlots(c), c.days, c.headline]);
+  // Also again every time the app comes back, so the next alarm is always set, and tell the other devices
+  // (Settings on the computer shows "Your phone rings next at …", or what's wrong).
+  const report = useRef<(p: Omit<IJPhoneStatus, 'at'>) => void>(() => {});
+  report.current = p => {
+    const old = c.phone;
+    const same = old && old.app === p.app && old.next === p.next && old.missing.join() === p.missing.join() && Date.now() - old.at < 6 * 3600_000;
+    if (same) return;
+    st.updateSettings(s => ({ experimental: { ...(s.experimental ?? {}), intervalJournal: { ...(s.experimental?.intervalJournal ?? {}), phone: { ...p, at: Date.now() } } } }));
+  };
   useEffect(() => {
-    if (!native || !st.loaded) return;
-    IntervalAlarm.configure({ enabled: c.on, style: c.style, strict: c.strict, sound: c.sound, vibrate: c.vibrate, slots: ijSlots(c), days: c.days, headline: c.headline }).catch(() => {});
+    if (!isNative || !st.loaded) return;
+    const sync = async () => {
+      if (!native) { if (c.on) report.current({ app: 'old', next: 0, missing: [] }); return; }
+      try {
+        const r = await IntervalAlarm.configure({ enabled: c.on, style: c.style, strict: c.strict, sound: c.sound, vibrate: c.vibrate, slots: ijSlots(c), days: c.days, headline: c.headline });
+        if (!c.on) return;
+        const p = await IntervalAlarm.permissions().catch(() => null);
+        const need: (keyof IJPermissions)[] = c.style === 'alarm' ? ['notifications', 'exactAlarm', 'fullScreen', ...(c.strict ? ['overlay' as const] : [])] : ['notifications'];
+        report.current({ app: 'native', next: r?.next ?? 0, missing: p ? need.filter(k => !p[k]) : [] });
+      } catch { /* ignore */ }
+    };
+    void sync();
+    const vis = () => { if (document.visibilityState === 'visible') void sync(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => document.removeEventListener('visibilitychange', vis);
   }, [sig, native, st.loaded]); // eslint-disable-line
 
   // phone app: a check-in that fired (opened from the alarm or notification, or waiting when the app comes back)
@@ -58,9 +85,10 @@ export function IntervalJournalHost() {
     return () => { h.then(x => x.remove()); document.removeEventListener('visibilitychange', vis); };
   }, [native]);
 
-  // everywhere else (web, desktop app, older phone app): ask in the app when a check-in time passes while it's open
+  // everywhere else (computers and the web if you want it there too, and phone apps too old to ring):
+  // ask in the app when a check-in time passes while it's open
   useEffect(() => {
-    if (native || !c.on || !st.loaded) return;
+    if (native || !c.on || !st.loaded || (!isNative && !c.computer)) return;
     const tick = () => {
       const t = ijLatest(c); if (!t) return;
       const slot = t.getTime();
@@ -73,7 +101,7 @@ export function IntervalJournalHost() {
     tick();
     const id = window.setInterval(tick, 20000);
     return () => window.clearInterval(id);
-  }, [native, c.on, st.loaded, sig, answered]); // eslint-disable-line
+  }, [native, c.on, c.computer, st.loaded, sig, answered]); // eslint-disable-line
 
   // answered on another device: close here too (and stop this phone's alarm)
   useEffect(() => {
@@ -114,6 +142,9 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
   const [vals, setVals] = useState<Record<string, string>>({});
   const [why, setWhy] = useState<Record<string, string>>({});
   const [mistake, setMistake] = useState('');
+  const asked = c.trackers.map(id => st.settings.trackers.find(t => t.id === id)).filter((t): t is Tracker => !!t && !t.archived);
+  const [tv, setTv] = useState<TrackerValues>({});
+  const setT = (id: string, v: TrackerValue | undefined) => setTv(x => { const n = { ...x }; if (v == null || (Array.isArray(v) && !v.length)) delete n[id]; else n[id] = v; return n; });
   const [step, setStep] = useState<'main' | 'checkin' | 'ladders'>('main');
   const [flash, setFlash] = useState<string | null>(null);
   const slotDate = new Date(a.slot);
@@ -174,6 +205,7 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
     const w = wordCount(vals[f.id] ?? ''), need = f.required ? Math.max(1, f.minWords) : (vals[f.id] ?? '').trim() ? f.minWords : 0;
     if (w < need) missing.push({ id: 'f-' + f.id, msg: w === 0 ? `Write something for “${f.title}”` : `${need - w} more word${need - w > 1 ? 's' : ''} for “${f.title}”` });
   });
+  if (c.trackersRequired) asked.forEach(t => { if (tv[t.id] == null) missing.push({ id: 't-' + t.id, msg: `Answer “${t.question || t.name}”` }); });
   if (c.overRun === 'must') over.forEach(t => { if (wordCount(why[t.id] ?? '') < 3) missing.push({ id: 'o-' + t.id, msg: `Say why “${t.title}” ran over` }); });
   if (c.mistake === 'must' && wordCount(mistake) < 3) missing.push({ id: 'mistake', msg: 'Write down the mistake' });
   if (c.checkin === 'must' && needCheckin) missing.push({ id: 'checkin', msg: 'Do today’s check-in first' });
@@ -186,13 +218,21 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
       setFlash(m.id); setTimeout(() => setFlash(null), 900);
       const el = document.getElementById('ij-' + m.id);
       el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      (el?.querySelector('textarea, button') as HTMLElement | null)?.focus();
+      (el?.querySelector('textarea, button, input') as HTMLElement | null)?.focus();
       poke();
       return;
     }
     if (!a.preview) {
       const whenAt = new Date(a.slot).toISOString();
-      c.fields.forEach(f => { const v = (vals[f.id] ?? '').trim(); if (v) st.addEntry({ body: `${f.title}\n${v}`, tags: [c.tag], whenAt }); });
+      // tracker answers go on the first answer's entry (or an entry of their own if nothing was written)
+      let withTrackers = false;
+      const trackerValues = Object.keys(tv).length ? tv : undefined;
+      c.fields.forEach(f => {
+        const v = (vals[f.id] ?? '').trim(); if (!v) return;
+        st.addEntry({ body: `${f.title}\n${v}`, tags: [c.tag], whenAt, ...(!withTrackers && trackerValues ? { trackerValues } : {}) });
+        withTrackers = true;
+      });
+      if (!withTrackers && trackerValues) st.addEntry({ body: `${slotLabel(slotDate)} check-in`, tags: [c.tag], whenAt, trackerValues });
       over.forEach(t => {
         const v = (why[t.id] ?? '').trim(); if (!v) return;
         const tag = st.settings.journalDefaults.overEstimate;
@@ -247,6 +287,13 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
             </label>
           );
         })}
+
+        {asked.map(t => (
+          <div key={t.id} id={'ij-t-' + t.id} className={cx('ij-q ij-trk', flash === 't-' + t.id && 'flash')}>
+            <span className="ij-qtitle t-tm">{t.question || t.name}{!c.trackersRequired && <span className="t-bs c-muted"> · optional</span>}</span>
+            <TrackerInput t={t} value={tv[t.id]} onChange={v => { poke(); setT(t.id, v); }} size="lg" />
+          </div>
+        ))}
 
         {(over.length > 0 || c.mistake !== 'off' || needCheckin || needLadders) && <div className="ij-sep t-ls c-muted">{c.overRun === 'must' || c.mistake === 'must' || c.checkin === 'must' || c.ladders === 'must' ? 'Also needed' : 'Also, if you like'}</div>}
         {over.map(t => (
@@ -495,6 +542,11 @@ export function ExperimentalSettings() {
             </Field>
           </Section>
 
+          <Section title="Where it rings" sub="The Android app rings, even with the app closed. A computer can’t make you stop, so it stays quiet there unless you turn it on.">
+            <PhoneStatus c={c} />
+            <SwitchRow label="Also ask on computers" sub="A silent prompt while Ontrack is open on a computer or in a browser." on={c.computer} onChange={v => set({ computer: v })} />
+          </Section>
+
           <Section title="How it gets you">
             <div className="ijs-styles" role="radiogroup" aria-label="How it gets you">
               {([['notify', 'bell', 'Notification', 'A nudge you can tap'], ['alarm', 'alarmOn', 'Alarm', native ? 'Rings, fills the screen' : 'Rings in the Android app']] as const).map(([v, ic, t, d]) => (
@@ -540,6 +592,8 @@ export function ExperimentalSettings() {
             <button className="ijs-addq state" onClick={() => set({ fields: [...c.fields, { id: uid(), title: '', prompt: '', minWords: 0, required: false }] })}><Icon name="add" />Add a question</button>
           </Section>
 
+          <IJTrackers c={c} set={set} />
+
           <Section title="Also ask in the check-in" sub="Each one only shows up when it applies. Required means you can’t save without it.">
             <Field label="Today’s check-in" sub="If you haven’t done it yet"><div className="ijs-seg"><Seg value={c.checkin} items={MODES} onChange={v => set({ checkin: v })} /></div></Field>
             <Field label="Tasks that ran over" sub="Over the estimate, or past a due time"><div className="ijs-seg"><Seg value={c.overRun} items={MODES} onChange={v => set({ overRun: v })} /></div></Field>
@@ -558,6 +612,89 @@ export function ExperimentalSettings() {
       <LaddersCard />
       {count > 0 && <div className="ijs-countdown" aria-hidden><span className="tnum">{count}</span></div>}
     </div>
+  );
+}
+
+/** "Your phone rings next at 3:00 PM", or what's stopping it. Reported by the phone app itself. */
+function PhoneStatus({ c }: { c: IntervalJournal }) {
+  const native = nativeIJ();
+  const p = c.phone;
+  const when = (ms: number) => { const d = new Date(ms); return `${d.toDateString() === new Date().toDateString() ? 'today' : d.toLocaleDateString(undefined, { weekday: 'long' })} at ${slotLabel(d)}`; };
+  const ago = (ms: number) => { const m = Math.round((Date.now() - ms) / 60000); return m < 2 ? 'just now' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+  let tone: 'ok' | 'warn' = 'warn', title: string, body: React.ReactNode = null, action: React.ReactNode = null;
+  if (isNative && !native) {
+    title = 'This phone app is too old to ring';
+    body = 'Install the new Ontrack app. Your data is in your account, so you only sign in again.';
+    action = <Btn kind="filled" icon="download" onClick={() => window.open(APK_URL, '_blank')}>Get the new app</Btn>;
+  } else if (!p) {
+    title = native ? 'Setting up the alarm on this phone…' : 'Your phone hasn’t set the alarm yet';
+    body = native ? null : <>Open Ontrack on your Android phone once. If it doesn’t say it’s set, <a href={APK_URL} target="_blank" rel="noreferrer">install the newest app</a>.</>;
+  } else if (p.app === 'old') {
+    title = 'Your phone app is too old to ring';
+    body = <>It can only show a silent prompt while it’s open. <a href={APK_URL} target="_blank" rel="noreferrer">Install the new app</a> on your phone (open this link there).</>;
+  } else if (!p.next) {
+    title = 'No alarm set on your phone';
+    body = 'There are no check-ins with these settings, or the phone hasn’t caught up yet. Open Ontrack on your phone.';
+  } else if (p.next < Date.now() - 15 * 60000) {
+    title = 'Your phone hasn’t checked in since ' + when(p.at);
+    body = 'Open Ontrack on your phone so it sets the next alarm. If the phone was off or the app was force-stopped, alarms stop until you open it.';
+  } else {
+    tone = p.missing.length ? 'warn' : 'ok';
+    title = `Your phone ${c.style === 'alarm' ? 'rings' : 'reminds you'} next ${when(p.next)}`;
+    body = p.missing.length
+      ? <>But it still needs: {p.missing.map(k => PERM_LABEL[k] ?? k).join(', ')}. {native ? 'Allow them below.' : 'Open Ontrack on your phone to allow them.'}</>
+      : `Checked ${ago(p.at)}.`;
+  }
+  return (
+    <div className={cx('ijs-phone', tone)} role="status">
+      <Icon name={tone === 'ok' ? 'checkCircle' : 'warn'} size={20} />
+      <span className="col grow" style={{ minWidth: 0 }}><span className="t-ts">{title}</span>{body && <span className="t-bs c-muted">{body}</span>}</span>
+      {action}
+    </div>
+  );
+}
+
+/** Trackers asked at every check-in (any tracker that isn't in the daily check-in), and making a new one here. */
+function IJTrackers({ c, set }: { c: IntervalJournal; set: (p: Partial<IntervalJournal>) => void }) {
+  const st = useStore();
+  const toast = useToast();
+  const am = useAnchor();
+  const [adding, setAdding] = useState(false);
+  const [edit, setEdit] = useState<Tracker | Omit<Tracker, 'id'> | null>(null);
+  const asked = c.trackers.map(id => st.settings.trackers.find(t => t.id === id)).filter((t): t is Tracker => !!t && !t.archived);
+  const others = st.settings.trackers.filter(t => !t.archived && t.askOn !== 'checkin' && !c.trackers.includes(t.id));
+  return (
+    <Section title="Trackers" sub="Asked at every check-in, saved on that hour’s entry. Your daily check-in trackers are asked once a day instead (below).">
+      {asked.length > 0 && <div className="ijs-trks">
+        {asked.map(t => (
+          <div key={t.id} className="ijs-trk">
+            <Icon name={t.icon} size={20} style={{ color: 'var(--on-surface-variant)' }} />
+            <button className="col grow state" style={{ textAlign: 'left', minWidth: 0 }} onClick={() => setEdit(t)}>
+              <span className="t-ts">{t.name}</span><span className="t-bs c-muted ellipsis">{t.question}</span>
+            </button>
+            <IBtn sm icon="close" label={`Stop asking ${t.name}`} onClick={() => set({ trackers: c.trackers.filter(x => x !== t.id) })} />
+          </div>
+        ))}
+      </div>}
+      <div className="row gap-8" style={{ flexWrap: 'wrap' }}>
+        <button className="ijs-addq state" style={{ flex: 1 }} onClick={e => (others.length ? am.open(e) : setAdding(true))}><Icon name="add" />Add a tracker</button>
+      </div>
+      {asked.length > 0 && <SwitchRow label="Required" sub="You can’t save the check-in until each one has an answer." on={c.trackersRequired} onChange={v => set({ trackersRequired: v })} />}
+      {am.isOpen && <Popover anchor={am.el} onClose={am.close} placement="below-start"><MenuList width={300} onClose={am.close} items={[
+        { label: 'Your trackers' },
+        ...others.map(t => ({ t: t.name, ic: t.icon, sub: t.question, onClick: () => set({ trackers: [...c.trackers, t.id] }) })),
+        { divider: true },
+        { t: 'New tracker', ic: 'add' as const, onClick: () => setAdding(true) },
+      ]} /></Popover>}
+      {adding && <AddTrackerDialog onClose={() => setAdding(false)} onPick={t => { setAdding(false); setEdit({ ...t, askOn: t.askOn === 'checkin' ? 'alarm' : t.askOn }); }} />}
+      {edit && <EditTrackerDialog initial={edit} onClose={() => setEdit(null)} onSave={t => {
+        const isNew = !st.settings.trackers.some(x => x.id === t.id && !x.archived);
+        saveTracker(st, t);
+        if (t.askOn !== 'alarm' && t.askOn !== 'checkin' && !c.trackers.includes(t.id)) set({ trackers: [...c.trackers, t.id] });
+        if (isNew) toast.show(t.askOn === 'checkin' ? `${t.name} added to the daily check-in` : `${t.name} is asked at every check-in`, { icon: 'checkCircle' });
+        setEdit(null);
+      }} />}
+    </Section>
   );
 }
 

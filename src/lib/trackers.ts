@@ -2,7 +2,8 @@ import type { IconName } from '../ui/Icon';
 import { fmtHHMM, fmtMin } from './time';
 
 export type TrackerType = 'points' | 'levels' | 'duration' | 'time' | 'count' | 'group';
-export type AskOn = 'checkin' | 'every' | 'tagged';
+/** alarm: only in the alarm clock method's check-ins, not on journal entries */
+export type AskOn = 'checkin' | 'every' | 'tagged' | 'alarm';
 
 export interface Tracker {
   id: string;

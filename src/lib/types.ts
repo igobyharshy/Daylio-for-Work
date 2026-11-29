@@ -251,6 +251,24 @@ export interface IntervalJournal {
   ladders: ExtraMode;
   /** journal tag the answers are saved with */
   tag: string;
+  /** trackers asked at every check-in (ids) */
+  trackers: string[];
+  /** can't save until every tracker above has a value */
+  trackersRequired: boolean;
+  /** also show the (silent) check-in on computers and the web. The phone app is the one that rings. */
+  computer: boolean;
+  /** written by the phone app so other devices can say whether the alarm is set (not a setting) */
+  phone?: IJPhoneStatus;
+}
+export interface IJPhoneStatus {
+  /** 'native': the phone app can ring. 'old': a phone app too old to have the alarm */
+  app: 'native' | 'old';
+  /** next ring (ms), 0 if none */
+  next: number;
+  /** when the phone last reported (ms) */
+  at: number;
+  /** permissions the alarm still needs */
+  missing: string[];
 }
 export const DEFAULT_IJ: IntervalJournal = {
   on: false, every: 60, from: '08:00', to: '22:00', times: ['13:00', '17:00', '21:00'], days: [0, 1, 2, 3, 4, 5, 6],
@@ -260,11 +278,11 @@ export const DEFAULT_IJ: IntervalJournal = {
     { id: 'did', title: 'What did you do this hour?', prompt: 'Be honest. Drifted? Say so.', minWords: 10, required: true },
     { id: 'next', title: 'What will you do next hour?', prompt: 'One clear thing.', minWords: 5, required: true },
   ],
-  checkin: 'ask', overRun: 'ask', mistake: 'ask', ladders: 'ask', tag: 'Interval',
+  checkin: 'ask', overRun: 'ask', mistake: 'ask', ladders: 'ask', tag: 'Interval', trackers: [], trackersRequired: false, computer: false,
 };
 export function ijConfig(s: Pick<Settings, 'experimental'>): IntervalJournal {
   const v = s.experimental?.intervalJournal ?? {};
-  return { ...DEFAULT_IJ, ...v, fields: v.fields?.length ? v.fields : DEFAULT_IJ.fields, days: v.days ?? DEFAULT_IJ.days, times: v.times ?? DEFAULT_IJ.times };
+  return { ...DEFAULT_IJ, ...v, fields: v.fields?.length ? v.fields : DEFAULT_IJ.fields, days: v.days ?? DEFAULT_IJ.days, times: v.times ?? DEFAULT_IJ.times, trackers: v.trackers ?? [] };
 }
 
 export const DEFAULT_SETTINGS: Settings = {

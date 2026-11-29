@@ -29,6 +29,27 @@ function Stepper({ value, unit, onChange, step = 1, min = 0, max = 999 }: { valu
   );
 }
 
+/** Hours and minutes in one small field: type either part, or nudge by 15 minutes. */
+function DurationInput({ value: m, onChange, label }: { value: number | null; onChange: (v: number | undefined) => void; label: string }) {
+  const set = (n: number) => onChange(Math.max(0, Math.min(24 * 60, n)));
+  const digits = (s: string) => parseInt(s.replace(/\D/g, '').slice(-2)) || 0;
+  const h = m == null ? '' : String(Math.floor(m / 60)), mm = m == null ? '' : String(m % 60).padStart(2, '0');
+  const sel = (e: React.FocusEvent<HTMLInputElement>) => e.target.select();
+  return (
+    <div className="dur" role="group" aria-label={label}>
+      <IBtn sm icon="remove" kind="outlined" label="15 minutes less" disabled={!m} onClick={() => set((m ?? 0) - 15)} />
+      <span className={cx('dur-field', m == null && 'empty')}>
+        <input inputMode="numeric" aria-label="Hours" placeholder="0" value={h} onFocus={sel} onChange={e => set(Math.min(24, digits(e.target.value)) * 60 + (m ?? 0) % 60)} />
+        <span>h</span>
+        <input inputMode="numeric" aria-label="Minutes" placeholder="00" value={mm} onFocus={sel} onChange={e => set(Math.floor((m ?? 0) / 60) * 60 + Math.min(59, digits(e.target.value)))} />
+        <span>m</span>
+      </span>
+      <IBtn sm icon="add" kind="outlined" label="15 minutes more" onClick={() => set((m ?? 0) + 15)} />
+      {m != null && <IBtn sm icon="close" label={`Clear ${label}`} onClick={() => onChange(undefined)} />}
+    </div>
+  );
+}
+
 export function PointsScale({ t, value, onChange, size = 'md' }: { t: Tracker; value?: number; onChange?: (v: number | undefined) => void; size?: 'sm' | 'md' | 'lg' }) {
   const n = (t.max ?? 5) - (t.min ?? 1) + 1;
   const w = size === 'lg' ? 56 : size === 'md' ? 48 : 28, h = size === 'lg' ? 40 : size === 'md' ? 36 : 28;
@@ -64,30 +85,19 @@ export function TrackerInput({ t, value, onChange, size = 'md' }: { t: Tracker; 
         {(t.levels ?? []).map((l, i) => <Chip key={i} sel={value === i} onClick={() => onChange(value === i ? undefined : i)} className="lvl">{l}</Chip>)}
       </div>
     );
-    case 'duration': {
-      const m = typeof value === 'number' ? value : null;
-      const h = m == null ? 0 : Math.floor(m / 60), mm = m == null ? 0 : m % 60;
-      return (
-        <div className="row gap-20" style={{ gap: 20, opacity: m == null ? 0.7 : 1 }}>
-          <Stepper value={h} unit="h" max={24} onChange={x => onChange(x * 60 + mm)} />
-          {/* minutes roll over: 55 + 5 → next hour, typing 90 → 1h 30m */}
-          <Stepper value={mm} unit="min" step={5} min={-5} max={999} onChange={x => onChange(Math.max(0, Math.min(24 * 60, h * 60 + x)))} />
-          {m != null && <Btn kind="text" onClick={() => onChange(undefined)}>Clear</Btn>}
-        </div>
-      );
-    }
+    case 'duration': return <DurationInput value={typeof value === 'number' ? value : null} onChange={onChange} label={t.name} />;
     case 'time': {
       const v = typeof value === 'string' ? value : '';
       const lastNight = t.id === 'bedtime' || /bed/i.test(t.name);
       return (
-        <div className="row gap-12">
+        <div className="row gap-8" style={{ flexWrap: 'wrap' }}>
           <TimeInput value={v} onChange={onChange} label={t.name} />
           {v && lastNight && <span className="t-bm c-muted">{Number(v.slice(0, 2)) >= 12 ? 'last night' : 'after midnight'}</span>}
-          {v && <Btn kind="text" onClick={() => onChange(undefined)}>Clear</Btn>}
+          {v && <IBtn sm icon="close" label={`Clear ${t.name}`} onClick={() => onChange(undefined)} />}
         </div>
       );
     }
-    case 'count': return <div className="row gap-12" style={{ opacity: value == null ? 0.7 : 1 }}><Stepper value={typeof value === 'number' ? value : 0} unit={t.unit || 'times'} onChange={onChange} />{value != null && <Btn kind="text" onClick={() => onChange(undefined)}>Clear</Btn>}</div>;
+    case 'count': return <div className="row gap-12" style={{ opacity: value == null ? 0.7 : 1 }}><Stepper value={typeof value === 'number' ? value : 0} unit={t.unit || 'times'} onChange={onChange} />{value != null && <IBtn sm icon="close" label={`Clear ${t.name}`} onClick={() => onChange(undefined)} />}</div>;
     case 'group': {
       const arr = Array.isArray(value) ? value : [];
       return (
@@ -299,6 +309,19 @@ export function CheckinDialog({ onClose, day = todayISO() }: { onClose: () => vo
   );
 }
 
+export const askOnText = (t: Tracker) => t.askOn === 'checkin' ? 'the daily check-in' : t.askOn === 'every' ? 'every journal entry' : t.askOn === 'alarm' ? 'the alarm clock check-ins' : `entries tagged ${t.tags.join(', ')}`;
+/** add or replace a tracker. "Alarm clock check-ins" trackers are also added to that method's list. */
+export function saveTracker(st: ReturnType<typeof useStore>, t: Tracker) {
+  st.updateSettings(s => {
+    const all = s.trackers;
+    const trackers = all.some(x => x.id === t.id) ? all.map(x => (x.id === t.id ? t : x)) : [...all, t];
+    if (t.askOn !== 'alarm') return { trackers };
+    const ij = s.experimental?.intervalJournal ?? {};
+    const ids = ij.trackers ?? [];
+    return { trackers, experimental: { ...(s.experimental ?? {}), intervalJournal: { ...ij, trackers: ids.includes(t.id) ? ids : [...ids, t.id] } } };
+  });
+}
+
 // ---------- Settings · Trackers (J01) ----------
 export function TrackersSettings() {
   const st = useStore();
@@ -326,7 +349,7 @@ export function TrackersSettings() {
       <span style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', background: t.type === 'points' && t.higherIs === 'worse' ? 'var(--error-container)' : 'var(--secondary-container)', color: t.type === 'points' && t.higherIs === 'worse' ? 'var(--on-error-container)' : 'var(--on-secondary-container)' }}><Icon name={t.icon} /></span>
       <button className="col gap-2 grow" style={{ textAlign: 'left' }} onClick={() => setEdit(t)}><span className="t-tm">{t.name}</span><span className="t-bm c-muted">{describe(t)}</span></button>
       <span className="trk-prev"><TrackerPreview t={t} /></span>
-      {t.askOn !== 'checkin' && <span className="vpill"><Icon name={t.askOn === 'every' ? 'book' : 'tag'} />{t.askOn === 'every' ? 'Every entry' : `Tagged ${t.tags.join(', ') || '—'}`}</span>}
+      {t.askOn !== 'checkin' && <span className="vpill"><Icon name={t.askOn === 'every' ? 'book' : t.askOn === 'alarm' ? 'alarmOn' : 'tag'} />{t.askOn === 'every' ? 'Every entry' : t.askOn === 'alarm' ? 'Alarm clock' : `Tagged ${t.tags.join(', ') || '—'}`}</span>}
       <IBtn sm icon="more" label={`${t.name} options`} onClick={e => setMenu({ t, el: e.currentTarget as HTMLElement })} />
     </div>
   );
@@ -386,8 +409,8 @@ export function TrackersSettings() {
       {adding && <AddTrackerDialog onClose={() => setAdding(false)} onPick={t => { setAdding(false); setEdit(t); }} />}
       {edit && <EditTrackerDialog initial={edit} onClose={() => setEdit(null)} onSave={t => {
         const prev = all.find(x => x.id === t.id);
-        save(prev ? all.map(x => (x.id === t.id ? t : x)) : [...all, t]);
-        if (!prev || prev.archived) toast.show(`${t.name} added to ${t.askOn === 'checkin' ? 'the daily check-in' : t.askOn === 'every' ? 'every journal entry' : `entries tagged ${t.tags.join(', ')}`}`, { icon: 'checkCircle' });
+        saveTracker(st, t);
+        if (!prev || prev.archived) toast.show(`${t.name} added to ${askOnText(t)}`, { icon: 'checkCircle' });
         setEdit(null);
       }} onArchive={'id' in edit ? () => { save(all.map(x => (x.id === (edit as Tracker).id ? { ...x, archived: true } : x))); setEdit(null); } : undefined} />}
     </>
@@ -396,7 +419,7 @@ export function TrackersSettings() {
 const fmtTime = (h: string) => { const [a, b] = h.split(':').map(Number); return `${a % 12 || 12}:${String(b).padStart(2, '0')} ${a >= 12 ? 'pm' : 'am'}`; };
 
 // ---------- Add a tracker (J02) ----------
-function AddTrackerDialog({ onClose, onPick }: { onClose: () => void; onPick: (t: Omit<Tracker, 'id'> | Tracker) => void }) {
+export function AddTrackerDialog({ onClose, onPick }: { onClose: () => void; onPick: (t: Omit<Tracker, 'id'> | Tracker) => void }) {
   const st = useStore();
   const has = (name: string) => st.settings.trackers.find(t => t.name.toLowerCase() === name.toLowerCase());
   const types: TrackerType[] = ['points', 'levels', 'duration', 'time', 'count', 'group'];
@@ -454,7 +477,7 @@ function SegPick<T extends string>({ items, value, onChange }: { items: [T, stri
   );
 }
 
-function EditTrackerDialog({ initial, onClose, onSave, onArchive }: { initial: Tracker | Omit<Tracker, 'id'>; onClose: () => void; onSave: (t: Tracker) => void; onArchive?: () => void }) {
+export function EditTrackerDialog({ initial, onClose, onSave, onArchive }: { initial: Tracker | Omit<Tracker, 'id'>; onClose: () => void; onSave: (t: Tracker) => void; onArchive?: () => void }) {
   const st = useStore();
   const [t, setT] = useState<Tracker>(() => ({ id: 'id' in initial ? initial.id : '', ...initial } as Tracker));
   const isNew = !st.settings.trackers.some(x => x.id === t.id);
@@ -466,19 +489,26 @@ function EditTrackerDialog({ initial, onClose, onSave, onArchive }: { initial: T
   const valid = t.name.trim() && !nameClash && (t.type !== 'levels' || (t.levels ?? []).filter(Boolean).length >= 2) && (t.type !== 'group' || (t.options ?? []).filter(Boolean).length >= 1) && (t.type !== 'points' || (t.max ?? 0) > (t.min ?? 0)) && (t.askOn !== 'tagged' || t.tags.length > 0);
   const levels = t.levels ?? [], options = t.options ?? [];
   const [dragL, setDragL] = useState<number | null>(null);
+  const ijOn = !!st.settings.experimental?.intervalJournal?.on;
   return (
     <Dialog onClose={onClose} width={720} label={isNew ? 'New tracker' : 'Edit tracker'} className="dlg-low">
       <div className="row gap-12"><Icon name={isNew ? 'add' : 'edit'} /><span className="t-hs grow">{isNew ? 'New tracker' : 'Edit tracker'}</span><IBtn icon="close" label="Close" onClick={onClose} /></div>
-      <div className="row gap-12" style={{ alignItems: 'flex-end' }}>
+      <div className="row gap-12 trk-ed-names">
         <div className="col gap-4"><span className="t-lm c-muted">Icon</span>
           <button className="state" aria-label="Change icon" onClick={e => ia.open(e)} style={{ width: 48, height: 48, borderRadius: 12, display: 'grid', placeItems: 'center', background: t.type === 'points' && t.higherIs === 'worse' ? 'var(--error-container)' : 'var(--secondary-container)' }}><Icon name={t.icon} /></button>
         </div>
-        <LabeledInput label="Name" value={t.name} onChange={v => up({ name: v })} placeholder="e.g. Focus" />
-        <LabeledInput label="Question when logging" value={t.question} onChange={v => up({ question: v })} placeholder="e.g. How focused were you?" />
+        <LabeledInput label="Name · a short label for lists and Insights" value={t.name} onChange={v => up({ name: v })} placeholder="e.g. Pride meter" />
       </div>
+      <LabeledInput label="Question · what you’re asked when you log it" value={t.question} onChange={v => up({ question: v })} placeholder="e.g. How proud are you of this hour?" />
       {nameClash && <span className="t-bs c-error" style={{ marginTop: -8 }}>You already have a tracker with this name.</span>}
       <div className="col gap-8"><span className="t-ts c-muted">Type</span>
-        <SegPick value={t.type} onChange={changeType} items={(['points', 'levels', 'duration', 'time', 'count', 'group'] as TrackerType[]).map(x => [x, TYPE_LABEL[x]])} />
+        <div className="trk-types" role="radiogroup" aria-label="Type">
+          {(['points', 'levels', 'duration', 'time', 'count', 'group'] as TrackerType[]).map(x => (
+            <button key={x} type="button" role="radio" aria-checked={t.type === x} className={cx('trk-type state', t.type === x && 'on')} onClick={() => changeType(x)}>
+              <Icon name={t.type === x ? 'check' : TYPE_ICON[x]} size={18} /><span>{TYPE_LABEL[x]}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       {t.type === 'points' && (
@@ -524,7 +554,8 @@ function EditTrackerDialog({ initial, onClose, onSave, onArchive }: { initial: T
 
       <div className="col" style={{ gap: 10 }}>
         <span className="t-ts c-muted">Ask on</span>
-        {([['checkin', 'Daily check-in', 'Once a day, at the top of Journal'], ['every', 'Every entry', ''], ['tagged', 'Only entries tagged', '']] as const).map(([v, l, sub]) => (
+        {([['checkin', 'Daily check-in', 'Once a day, at the top of Journal'], ['every', 'Every entry', ''], ['tagged', 'Only entries tagged', ''],
+          ...(ijOn || t.askOn === 'alarm' ? [['alarm', 'Alarm clock check-ins', 'Every check-in of the alarm clock method, not on other entries']] as const : [])] as const).map(([v, l, sub]) => (
           <div key={v} className="row gap-12" style={{ minHeight: v === 'tagged' ? 32 : undefined }}>
             <button className="row gap-12" onClick={() => up({ askOn: v })} role="radio" aria-checked={t.askOn === v} style={{ textAlign: 'left' }}>
               <Icon name={t.askOn === v ? 'radioOn' : 'circle'} size={20} style={{ color: t.askOn === v ? 'var(--primary)' : 'var(--on-surface-variant)' }} />
@@ -540,8 +571,8 @@ function EditTrackerDialog({ initial, onClose, onSave, onArchive }: { initial: T
         ))}
       </div>
       <div className="col" style={{ gap: 10, background: 'var(--surface-lowest)', border: '1px solid var(--outline-variant)', borderRadius: 12, padding: 16 }}>
-        <span className="t-lm c-faint">Preview in {t.askOn === 'checkin' ? 'the check-in' : 'an entry'}</span>
-        <span className="t-ts">{t.question || t.name || 'Your question'}</span>
+        <span className="t-lm c-faint">Preview in {t.askOn === 'checkin' ? 'the check-in' : t.askOn === 'alarm' ? 'an alarm check-in' : 'an entry'}</span>
+        <span className="row gap-8 trk-prev-head"><Icon name={t.icon} size={18} style={{ color: 'var(--on-surface-variant)' }} /><span className="t-ts">{t.name || 'Name'}</span><span className={cx('t-bm', t.question ? 'c-muted' : 'c-faint')}>{t.question || 'Your question'}</span></span>
         <TrackerInput t={t} value={preview} onChange={setPreview} size="lg" />
       </div>
       <div className="dialog-actions">

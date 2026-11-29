@@ -34,10 +34,45 @@ public class IJReceiver extends BroadcastReceiver {
         IntervalAlarmPlugin.emitPending(c);
         if (alarm) {
             Intent s = new Intent(c, IJAlarmService.class).setAction(IJAlarmService.ACTION_RING).putExtra("slot", slot);
-            ContextCompat.startForegroundService(c, s);
+            try {
+                ContextCompat.startForegroundService(c, s);
+            } catch (Exception e) {
+                // Android refused the ringing service (e.g. exact alarms not allowed): never fail silently,
+                // fall back to a loud, full-screen alarm notification
+                notifyLoud(c, slot);
+            }
         } else {
             notifyCheckin(c, slot);
         }
+    }
+
+    static final String CH_LOUD = "ij_alarm_loud";
+    static void notifyLoud(Context c, long slot) {
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        android.net.Uri sound = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM);
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH_LOUD) == null) {
+            NotificationChannel ch = new NotificationChannel(CH_LOUD, "Alarm clock method (backup)", NotificationManager.IMPORTANCE_HIGH);
+            ch.setDescription("Rings if the alarm can't start normally");
+            ch.setSound(sound, new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build());
+            ch.enableVibration(true);
+            ch.setBypassDnd(true);
+            nm.createNotificationChannel(ch);
+        }
+        PendingIntent open = PendingIntent.getActivity(c, (int) (slot / 1000 % 100000), openApp(c, slot), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        NotificationCompat.Builder b = new NotificationCompat.Builder(c, CH_LOUD)
+            .setSmallIcon(c.getApplicationInfo().icon)
+            .setContentTitle(IJStore.headline(c))
+            .setContentText("Time to check in. Tap to write it down.")
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setSound(sound)
+            .setOngoing(true)
+            .setAutoCancel(true)
+            .setFullScreenIntent(open, true)
+            .setContentIntent(open);
+        try { nm.notify(NOTIF_ID, b.build()); } catch (SecurityException ignored) { }
+        try { c.startActivity(openApp(c, slot)); } catch (Exception ignored) { }
     }
 
     static Intent openApp(Context c, long slot) {
