@@ -1,5 +1,7 @@
 /* Material 3 baseline tokens. Mirrors the Penpot page "Hi-fi v1 · Material 3 New". */
 :root {
+  /* cards and banners: one padding and corner everywhere (phones: see mobile.css) */
+  --card-py: 16px; --card-px: 20px; --card-r: 12px;
   /* Material 3 baseline (purple), matching "Hi-fi v1 · Material 3 New" in Penpot */
   --primary: #6750a4;
   --on-primary: #ffffff;

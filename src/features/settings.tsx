@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useStore } from '../lib/store';
 import { supabase } from '../lib/supabase';
@@ -21,10 +21,16 @@ const CORE = ['Not started', 'In progress', 'Done'];
 export function SettingsPage() {
   const { tab = 'work-day' } = useParams();
   const nav = useNavigate();
+  // phones: the tab bar scrolls sideways, so bring the open tab into view (Experimental, Appearance…)
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = tabsRef.current, on = box?.querySelector<HTMLElement>('.tab.on');
+    if (box && on && box.scrollWidth > box.clientWidth) box.scrollLeft = on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2;
+  }, [tab]);
   return (
     <>
       <div className="page-head"><div className="title"><span className="t-hl">Settings</span></div></div>
-      <div className="tabs" role="tablist">
+      <div className="tabs" role="tablist" ref={tabsRef}>
         {TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={cx('tab state', tab === k && 'on')} onClick={() => nav(`/settings/${k}`)}>{l}</button>)}
       </div>
       {tab === 'appearance' && <Appearance />}
@@ -263,7 +269,7 @@ function Notifications() {
   return (
     <>
       {perm !== 'granted' && (
-        <div className="row gap-16 notif-banner" style={{ background: perm === 'denied' ? 'var(--error-container)' : 'var(--primary-container)', color: perm === 'denied' ? 'var(--on-error-container)' : 'var(--on-primary-container)', borderRadius: 16, padding: '12px 12px 12px 20px' }}>
+        <div className="row gap-16 notif-banner banner" style={{ background: perm === 'denied' ? 'var(--error-container)' : 'var(--primary-container)', color: perm === 'denied' ? 'var(--on-error-container)' : 'var(--on-primary-container)' }}>
           <Icon name={perm === 'denied' ? 'bellOff' : 'bell'} />
           <span className="t-bm grow">{perm === 'denied' ? (isNative ? 'Notifications are off for Ontrack. Turn them on in Android Settings → Apps → Ontrack → Notifications.' : `${sysName} are blocked for Ontrack. Allow them from the lock icon in the address bar, then reload.`) : `Allow notifications so reminders show up ${where}, even when Ontrack is in the background.`}</span>
           {perm === 'default' && <Btn onClick={ask}>Allow notifications</Btn>}

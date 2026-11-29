@@ -506,7 +506,7 @@ export function ReviewPage() {
   return (
     <>
       <Crumbs />
-      <div className="page-head"><div className="title"><span className="t-hm">Needs reflection</span><span className="t-bm c-muted">{queue.length} {queue.length === 1 ? 'task' : 'tasks'} ran over their estimate or finished late. Write a line on each while it’s fresh.</span></div><span className="count" style={{ height: 32, borderRadius: 16, padding: '0 12px' }}>{idx + 1} of {queue.length}</span></div>
+      <div className="page-head"><div className="title"><span className="t-hl">Needs reflection</span><span className="t-bm c-muted">{queue.length} {queue.length === 1 ? 'task' : 'tasks'} ran over their estimate or finished late. Write a line on each while it’s fresh.</span></div><span className="count" style={{ height: 32, borderRadius: 16, padding: '0 12px' }}>{idx + 1} of {queue.length}</span></div>
       <div className="row gap-24" style={{ alignItems: 'flex-start' }}>
         <div className="col gap-8" style={{ width: 340, flex: 'none' }}>
           {queue.map(t => {

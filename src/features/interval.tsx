@@ -33,6 +33,8 @@ const APK_URL = 'https://github.com/igobyharshy/Daylio-for-Work/releases/latest/
 const PERM_LABEL: Record<string, string> = { notifications: 'Notifications', exactAlarm: 'Alarms & reminders', fullScreen: 'Full-screen alerts', overlay: 'Display over other apps', battery: 'No battery limits' };
 
 const LAST_KEY = 'ot-ij-last';
+/** snooze lengths: never more than 15 minutes */
+const SNOOZE = [5, 10, 15];
 type Active = { slot: number; style: 'notify' | 'alarm'; strict: boolean; ringing: boolean; preview?: boolean };
 
 /** Mounted once in the app shell: keeps the phone's alarms in step with the settings and shows the check-in. */
@@ -123,15 +125,16 @@ export function IntervalJournalHost() {
   }, [native, c.style, c.strict]);
 
   if (!active) return null;
-  const later = (a: Active) => { setActive(null); if (!native && !a.preview) window.setTimeout(() => setActive(x => x ?? { ...a, ringing: false }), 10 * 60000); };
-  return createPortal(<IntervalCheckin a={active} c={c} onDone={() => setActive(null)} onLater={() => later(active)} />, document.body);
+  // snooze (5, 10 or 15 min): the phone app re-rings by itself; elsewhere ask again while Ontrack is open
+  const later = (a: Active, min: number) => { setActive(null); if (!native && !a.preview) window.setTimeout(() => setActive(x => x ?? { ...a, ringing: a.style === 'alarm' }), min * 60000); };
+  return createPortal(<IntervalCheckin a={active} c={c} onDone={() => setActive(null)} onLater={min => later(active, min)} />, document.body);
 }
 
 /** The check-in.
  *  Alarm style: rings until "I'm here". While you write, a bar at the top drains when you stop typing; when it runs
  *  out you're back on the "I'm here" screen. The first two times that's silent; the third time it rings and keeps
  *  ringing until you save. Leaving the app (strict) brings you straight back, silently. */
-function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJournal; onDone: () => void; onLater: () => void }) {
+function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJournal; onDone: () => void; onLater: (min: number) => void }) {
   const st = useStore();
   const toast = useToast();
   const native = nativeIJ() && !a.preview;
@@ -196,7 +199,18 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
     if (!loud && native) IntervalAlarm.stopRinging().catch(() => {});
     setLeft(1); setPhase('form');
   };
-  const later = () => { if (native) IntervalAlarm.later({ minutes: 10 }).catch(() => {}); onLater(); };
+  const [snoozing, setSnoozing] = useState(false);
+  const snooze = (min: number) => {
+    if (native) IntervalAlarm.later({ minutes: min, strict: a.strict }).catch(() => {});
+    toast.show(a.preview ? `Snoozed for ${min} minutes (preview, nothing rings).` : `Snoozed. It rings again in ${min} minutes.`, { icon: 'alarmOn', duration: 3000 });
+    onLater(min);
+  };
+  const snoozeRow = (
+    <div className="ij-snooze" role="group" aria-label="Snooze">
+      <span className="t-ls c-muted">Snooze</span>
+      {SNOOZE.map(m => <button key={m} className="ij-snz state" onClick={() => snooze(m)}>{m} min</button>)}
+    </div>
+  );
   const close = () => { if (native) IntervalAlarm.complete({ slot: a.slot }).catch(() => {}); onDone(); };
 
   // what's still missing, in order, with where to jump
@@ -256,7 +270,7 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
         {strikes === 0 ? c.fields[0]?.title : loud ? 'You stopped writing three times. It keeps ringing while you write, and stops when you save.' : `You stopped writing. ${3 - strikes === 1 ? 'Next time' : 'If it happens twice more'}, it rings until you’re done.`}
       </span>
       <button className="ij-here state" onClick={here}>{strikes === 0 ? 'I’m here' : 'Back to writing'}</button>
-      {!lock && strikes === 0 && <Btn kind="text" onClick={later}>Remind me in 10 minutes</Btn>}
+      {strikes === 0 && snoozeRow}
       {a.preview && <span className="t-bs c-muted">Preview · nothing rings here</span>}
     </div>
   );
@@ -271,9 +285,10 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
             <span className="t-ls c-muted">{slotLabel(slotDate)} check-in{a.preview ? ' · preview' : ''}</span>
             <h1 className="t-hs">{c.headline}</h1>
           </div>
-          {!lock && !a.preview && <Btn kind="text" onClick={later}>In 10 min</Btn>}
+          <Btn kind={snoozing ? 'tonal' : 'text'} icon="alarmOn" onClick={() => setSnoozing(!snoozing)} aria-expanded={snoozing}>Snooze</Btn>
           {!lock && <IBtn icon="close" label={a.preview ? 'Close preview' : 'Skip this one'} onClick={close} />}
         </header>
+        {snoozing && snoozeRow}
         {loud && <div className="ij-loud t-bm"><Icon name="alarmOn" size={18} />Ringing until you save.</div>}
 
         {c.fields.map((f, i) => {
@@ -426,7 +441,7 @@ function Select<T extends string | number>({ value, items, onChange, label }: { 
 /** a section: title (and a line under it), then its rows */
 function Section({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) {
   return (
-    <section className="ijs-sec">
+    <section className="set-card ijs-sec">
       <header><h3 className="t-tl ijs-sec-t">{title}</h3>{sub && <p className="t-bs c-muted">{sub}</p>}</header>
       <div className="ijs-body">{children}</div>
     </section>
@@ -451,7 +466,8 @@ function Field({ label, sub, children }: { label: string; sub?: string; children
   );
 }
 
-export function ExperimentalSettings() {
+/** The alarm clock method's own page (Settings → Experimental only has its switch). Under More / the sidebar. */
+export function AlarmClockPage() {
   const st = useStore();
   const c = ijConfig(st.settings);
   const set = (p: Partial<IntervalJournal>) => st.updateSettings(s => ({ experimental: { ...(s.experimental ?? {}), intervalJournal: { ...(s.experimental?.intervalJournal ?? {}), ...p } } }));
@@ -499,17 +515,15 @@ export function ExperimentalSettings() {
   const ordinal = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth'];
 
   return (
-    <div className="ijs">
-      <p className="ijs-note t-bs c-muted"><Icon name="science" size={16} />Experimental features go beyond tracking time. They stay off unless you turn them on, so friends you share Ontrack with won’t see them.</p>
-      <div className="set-card ijs-card">
-        <label className="ijs-hero">
-          <span className="ijs-ic"><Icon name="alarmOn" /></span>
-          <span className="ijs-text"><span className="t-tm">Alarm clock method</span><span className="t-bm c-muted">At set times through the day, write what you did and what you’ll do next. It pulls you back when an hour slips away.</span></span>
-          <Switch on={c.on} onChange={v => { if (v) try { localStorage.setItem(LAST_KEY, String(Date.now())); } catch { /* ignore */ } set({ on: v }); }} label="Alarm clock method" />
-        </label>
-
-        {c.on && <>
-          <Section title="When" sub={next ? `Next check-in ${next.toDateString() === new Date().toDateString() ? 'today' : next.toLocaleDateString(undefined, { weekday: 'long' })} at ${slotLabel(next)}` : 'No check-ins with these settings.'}>
+    <>
+      <div className="page-head">
+        <div className="title">
+          <span className="t-hl">Alarm clock method</span>
+          <span className="t-bm c-muted">{next ? `Next check-in ${next.toDateString() === new Date().toDateString() ? 'today' : next.toLocaleDateString(undefined, { weekday: 'long' })} at ${slotLabel(next)}` : 'No check-ins with these settings'}</span>
+        </div>
+      </div>
+      <div className="ijs">
+          <Section title="When">
             <Field label="Repeat"><Select label="Repeat" value={REPEAT.some(r => r.v === c.every) ? c.every : 60} items={REPEAT} onChange={v => set({ every: v })} /></Field>
             {c.every > 0 ? (
               <Field label="From" sub={slots.length ? `${span} · ${slots.length} a day` : undefined}>
@@ -556,7 +570,7 @@ export function ExperimentalSettings() {
               ))}
             </div>
             {c.style === 'alarm' && <>
-              <SwitchRow label="Keep me on it until I’m done" sub="No skipping or snoozing. Leaving brings you straight back." on={c.strict} onChange={turnStrict} />
+              <SwitchRow label="Keep me on it until I’m done" sub="No skipping, and leaving brings you straight back. You can still snooze for up to 15 minutes." on={c.strict} onChange={turnStrict} />
               <Field label="When I stop writing" sub="The bar at the top runs out, you’re back on the alarm screen. The third time it rings until you save.">
                 <div className="ijs-seg"><Seg value={String(IDLE.some(x => Number(x.value) === c.idleSec) ? c.idleSec : 60)} onChange={v => set({ idleSec: Number(v) })} items={IDLE} /></div>
               </Field>
@@ -601,16 +615,53 @@ export function ExperimentalSettings() {
             {!!st.settings.experimental?.ladders && <Field label="Ladders" sub="Habits you haven’t logged today"><div className="ijs-seg"><Seg value={c.ladders} items={MODES} onChange={v => set({ ladders: v })} /></div></Field>}
           </Section>
 
+        <Section title="Try it" sub={native ? 'Preview shows the check-in without saving. Test it rings this phone for real in 5 seconds.' : 'Preview shows the check-in without saving anything.'}>
           <div className="ijs-try">
             <Btn kind="tonal" icon="play" onClick={() => window.dispatchEvent(new CustomEvent('ot-ij-try', { detail: {} }))}>Preview</Btn>
             <button className={cx('ijs-test state', count > 0 && 'counting')} onClick={test} aria-live="polite">
-              {count > 0 ? <><span className="ijs-count tnum">{count}</span>{native ? 'Ringing in…' : 'Opening in…'}</> : <><Icon name="alarmOn" size={18} />{native ? 'Test the real alarm' : 'Test it'}</>}
+              {count > 0 ? <><span className="ijs-count tnum">{count}</span>{native ? 'Ringing in…' : 'Opening in…'}</> : <><Icon name="alarmOn" size={18} />Test it</>}
             </button>
           </div>
-        </>}
+        </Section>
       </div>
-      <LaddersCard />
       {count > 0 && <div className="ijs-countdown" aria-hidden><span className="tnum">{count}</span></div>}
+    </>
+  );
+}
+
+/** Settings → Experimental: just the switches, a line on each, and a way in. The settings live on their own pages. */
+export function ExperimentalSettings() {
+  const st = useStore();
+  const nav = useNavigate();
+  const phone = useIsMobile();
+  const c = ijConfig(st.settings);
+  const next = c.on ? ijNext(c, new Date(), 1)[0] : null;
+  const where = phone ? 'Also under More in the bar at the bottom.' : 'Also in the sidebar, under Experimental.';
+  return (
+    <div className="ijs">
+      <p className="ijs-note t-bs c-muted"><Icon name="science" size={16} />Experimental features go beyond tracking time. They stay off unless you turn them on, so friends you share Ontrack with won’t see them.</p>
+      <ExpCard icon="alarmOn" title="Alarm clock method" body="At set times through the day, write what you did and what you’ll do next. It pulls you back when an hour slips away."
+        on={c.on} onChange={v => {
+          if (v) try { localStorage.setItem(LAST_KEY, String(Date.now())); } catch { /* ignore */ }
+          st.updateSettings(s => ({ experimental: { ...(s.experimental ?? {}), intervalJournal: { ...(s.experimental?.intervalJournal ?? {}), on: v } } }));
+        }}
+        open={<Btn kind="tonal" icon="alarmOn" onClick={() => nav('/alarm-clock')}>Open settings</Btn>}
+        hint={next ? `Next check-in ${next.toDateString() === new Date().toDateString() ? 'today' : next.toLocaleDateString(undefined, { weekday: 'long' })} at ${slotLabel(next)}. ${where}` : where} />
+      <LaddersCard />
+    </div>
+  );
+}
+
+/** one experimental feature: icon, name, a line about it and its switch; when on, a way in */
+function ExpCard({ icon, title, body, on, onChange, open, hint }: { icon: 'alarmOn' | 'ladder'; title: string; body: string; on: boolean; onChange: (v: boolean) => void; open: React.ReactNode; hint: string }) {
+  return (
+    <div className="set-card exp-card">
+      <label className="ijs-hero">
+        <span className="ijs-ic"><Icon name={icon} /></span>
+        <span className="ijs-text"><span className="t-tm">{title}</span><span className="t-bm c-muted">{body}</span></span>
+        <Switch on={on} onChange={onChange} label={title} />
+      </label>
+      {on && <div className="exp-open">{open}<span className="t-bs c-muted">{hint}</span></div>}
     </div>
   );
 }
@@ -705,14 +756,10 @@ function LaddersCard() {
   const on = !!st.settings.experimental?.ladders;
   const phone = useIsMobile();
   return (
-    <div className="set-card ijs-card">
-      <label className="ijs-hero">
-        <span className="ijs-ic"><Icon name="ladder" /></span>
-        <span className="ijs-text"><span className="t-tm">Ladders</span><span className="t-bm c-muted">Habits with levels, from the 2-minute version up to the whole thing. Any level keeps your streak.</span></span>
-        <Switch on={on} onChange={v => st.updateSettings(s => ({ experimental: { ...(s.experimental ?? {}), ladders: v } }))} label="Ladders" />
-      </label>
-      {on && <div className="ijs-try"><Btn kind="tonal" icon="ladder" onClick={() => nav('/ladders')}>Open Ladders</Btn><span className="t-bs c-muted">{phone ? 'Also under More in the bar at the bottom.' : 'Also in the sidebar, under Experimental.'}</span></div>}
-    </div>
+    <ExpCard icon="ladder" title="Ladders" body="Habits with levels, from the 2-minute version up to the whole thing. Any level keeps your streak."
+      on={on} onChange={v => st.updateSettings(s => ({ experimental: { ...(s.experimental ?? {}), ladders: v } }))}
+      open={<Btn kind="tonal" icon="ladder" onClick={() => nav('/ladders')}>Open Ladders</Btn>}
+      hint={phone ? 'Also under More in the bar at the bottom.' : 'Also in the sidebar, under Experimental.'} />
   );
 }
 

@@ -16,7 +16,8 @@ interface IntervalAlarmPlugin {
   /** ring again (and keep ringing) without reopening anything: the third time you stop writing */
   ring(): Promise<void>;
   complete(o: { slot: number }): Promise<void>;
-  later(o: { minutes: number }): Promise<void>;
+  /** snooze: rings again in 5–15 minutes (strict comes back strict; apps before android-9 ignore it) */
+  later(o: { minutes: number; strict?: boolean }): Promise<void>;
   testNow(o: { style: 'notify' | 'alarm'; strict: boolean; seconds: number }): Promise<void>;
   permissions(): Promise<IJPermissions>;
   openPermission(o: { kind: IJPermissionKind }): Promise<void>;

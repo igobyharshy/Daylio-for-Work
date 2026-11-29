@@ -39,16 +39,16 @@ const wed = new Date(mon); wed.setDate(mon.getDate() + 2);
   await page.locator('.seg button:has-text("Week")').click(); await page.locator('.seg button:has-text("Tasks")').click(); await page.waitForTimeout(300);
   await page.screenshot({ path: out + 'd-1-week.png' });
   await page.locator('[aria-label="Next week"]').click(); await page.waitForTimeout(300);
-  const trayN = await page.locator('.pl-tray .pl-chip').count();
+  const trayN = await page.locator('.pl-tray .pl-item').count();
   expect(trayN > 0, 'tray empty');
-  const first = (await page.locator('.pl-tray .pl-chip .pl-title').first().innerText()).trim();
-  await dragTo(page, '.pl-tray .pl-chip', `[data-drop-group="d:${iso(wed)}"]`);
+  const first = (await page.locator('.pl-tray .pl-item .pl-title').first().innerText()).trim();
+  await dragTo(page, '.pl-tray .pl-item', `[data-drop-group="d:${iso(wed)}"]`);
   const row = mock.db.tasks.find(r => r.title === first);
   expect(row?.my_day_date === iso(wed), `dragged "${first}" should be planned Wed ${iso(wed)}, got ${row?.my_day_date}`);
   expect(await page.locator(`[data-drop-group="d:${iso(wed)}"] .pl-title:text-is("${first}")`).count() === 1, 'card not shown on Wednesday');
   // spread over 2 days via the ⋮ menu
-  await page.locator(`[data-drop-group="d:${iso(wed)}"] .pl-chip:has-text("${first}")`).hover();
-  await page.locator(`[data-drop-group="d:${iso(wed)}"] .pl-chip:has-text("${first}") .pl-more`).click();
+  await page.locator(`[data-drop-group="d:${iso(wed)}"] .pl-item:has-text("${first}")`).hover();
+  await page.locator(`[data-drop-group="d:${iso(wed)}"] .pl-item:has-text("${first}") .row-more`).click();
   await page.locator('.menu-item:has-text("2 days")').click(); await page.waitForTimeout(400);
   const thu = new Date(wed); thu.setDate(wed.getDate() + 1);
   expect(mock.db.tasks.find(r => r.title === first)?.plan_end === iso(thu), 'spread 2 days did not set plan_end');
@@ -56,19 +56,19 @@ const wed = new Date(mon); wed.setDate(mon.getDate() + 2);
   await page.screenshot({ path: out + 'd-2-week-planned.png' });
   // move it to Friday: keeps 2 days
   const fri = new Date(wed); fri.setDate(wed.getDate() + 2); const sat = new Date(wed); sat.setDate(wed.getDate() + 3);
-  await dragTo(page, `[data-drop-group="d:${iso(wed)}"] .pl-chip:has-text("${first}")`, `[data-drop-group="d:${iso(fri)}"]`);
+  await dragTo(page, `[data-drop-group="d:${iso(wed)}"] .pl-item:has-text("${first}")`, `[data-drop-group="d:${iso(fri)}"]`);
   const r2 = mock.db.tasks.find(r => r.title === first);
   expect(r2?.my_day_date === iso(fri) && r2?.plan_end === iso(sat), `move kept span? ${r2?.my_day_date} ${r2?.plan_end}`);
   // drag back to the tray: unplanned
-  await dragTo(page, `[data-drop-group="d:${iso(fri)}"] .pl-chip:has-text("${first}")`, '.pl-tray-list');
+  await dragTo(page, `[data-drop-group="d:${iso(fri)}"] .pl-item:has-text("${first}")`, '.pl-tray-list');
   expect(mock.db.tasks.find(r => r.title === first)?.my_day_date == null, 'drag to tray did not unplan');
   // month, quarter, year
   for (const s of ['Month', 'Quarter', 'Year']) { await page.locator(`.seg button:has-text("${s}")`).click(); await page.waitForTimeout(400); await page.screenshot({ path: out + `d-3-${s.toLowerCase()}.png` }); }
   // year: drop a task on next month
   const nm = new Date(today.getFullYear(), today.getMonth() + 1, 1);
   if (nm.getFullYear() === today.getFullYear()) {
-    const t2 = (await page.locator('.pl-tray .pl-chip .pl-title').first().innerText()).trim();
-    await dragTo(page, '.pl-tray .pl-chip', `[data-drop-group="m:${iso(nm)}"]`);
+    const t2 = (await page.locator('.pl-tray .pl-item .pl-title').first().innerText()).trim();
+    await dragTo(page, '.pl-tray .pl-item', `[data-drop-group="m:${iso(nm)}"]`);
     expect(mock.db.tasks.find(r => r.title === t2)?.my_day_date === iso(nm), 'drop on a month did not plan the 1st');
   }
   // projects
@@ -96,19 +96,19 @@ const wed = new Date(mon); wed.setDate(mon.getDate() + 2);
 {
   const { ctx, page, mock } = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await page.locator('.m-nav-item:has-text("Planner")').tap(); await page.waitForSelector('.planner');
-  await page.locator('.seg button:has-text("W")').first().tap().catch(() => {}); await page.locator('.seg button:has-text("Tasks")').tap(); await page.waitForTimeout(300);
+  await page.locator('.seg button:has-text("W")').first().tap().catch(() => {}); await page.locator('.seg button[aria-label="Tasks"]').tap(); await page.waitForTimeout(300);
   await page.screenshot({ path: out + 'p-1-week.png' });
   await page.locator('.pl-tray-btn').tap(); await page.waitForSelector('.pl-sheet');
   await page.screenshot({ path: out + 'p-2-tray.png' });
-  const name = (await page.locator('.pl-sheet .pl-chip .pl-title').first().innerText()).trim();
-  await page.locator('.pl-sheet .pl-chip [aria-label="Pick a day"]').first().tap(); await page.waitForSelector('.pl-pick');
+  const name = (await page.locator('.pl-sheet .pl-item .title').first().innerText()).trim();
+  await page.locator('.pl-sheet .pl-item [aria-label="Pick a day"]').first().tap(); await page.waitForSelector('.pl-pick');
   await page.screenshot({ path: out + 'p-3-pick.png' });
   await page.locator('.pl-pick button').nth(1).tap(); await page.waitForTimeout(400);
   expect(!!mock.db.tasks.find(r => r.title === name)?.my_day_date, 'phone pick-a-day did not plan');
   await page.locator('.pl-sheet [aria-label="Close"]').tap().catch(() => {}); await page.waitForTimeout(300);
   await page.locator('.seg button:has-text("M")').first().tap(); await page.waitForTimeout(400);
   await page.screenshot({ path: out + 'p-4-month.png', fullPage: true });
-  await page.locator('.seg button:has-text("Projects")').tap(); await page.waitForTimeout(400);
+  await page.locator('.seg button[aria-label="Projects"]').tap(); await page.waitForTimeout(400);
   await page.screenshot({ path: out + 'p-5-projects.png' });
   await page.locator('.seg button:has-text("Y")').first().tap(); await page.waitForTimeout(300);
   await page.screenshot({ path: out + 'p-6-projects-year.png' });

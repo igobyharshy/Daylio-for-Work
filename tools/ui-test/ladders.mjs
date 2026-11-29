@@ -36,7 +36,7 @@ for (const phone of [false, true]) {
     expect(await page.locator('.nav .nav-section:has-text("Experimental")').count() === 1, k + ': sidebar Experimental label');
     expect(await page.locator('.nav a[href="/ladders"]').count() === 1, k + ': sidebar Ladders link');
   }
-  await page.locator('.ijs-try .btn:has-text("Open Ladders")').click(); await page.waitForSelector('.lad-empty');
+  await page.locator('.exp-open .btn:has-text("Open Ladders")').click(); await page.waitForSelector('.lad-empty');
   await page.screenshot({ path: out + k + '-1-empty.png' });
 
   // new ladder from a template

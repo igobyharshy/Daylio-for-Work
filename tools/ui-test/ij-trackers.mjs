@@ -39,6 +39,7 @@ for (const phone of [false, true]) {
   // turn on the alarm clock method, add a tracker from its settings
   await page.goto('http://localhost:4173/settings/experimental'); await page.waitForTimeout(500);
   await page.locator('.ijs-hero [aria-label="Alarm clock method"]').click(); await page.waitForTimeout(300);
+  await page.goto('http://localhost:4173/alarm-clock'); await page.waitForTimeout(500);
   expect(await page.locator('.ijs-phone').count() === 1, k + ': phone status card');
   expect((await page.locator('.ijs-phone').innerText()).includes('phone'), k + ': phone status text');
   await page.locator('.ijs-sec:has-text("Trackers") .ijs-addq').click(); await page.waitForTimeout(200);

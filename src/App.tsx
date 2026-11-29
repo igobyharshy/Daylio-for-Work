@@ -13,7 +13,8 @@ import { Engine } from './app/engine';
 import { SignIn } from './app/SignIn';
 import { MyDayPage } from './features/myday';
 import { PlannerPage } from './features/planner';
-import { IntervalJournalHost } from './features/interval';
+import { AlarmClockPage, IntervalJournalHost } from './features/interval';
+import { ijConfig } from './lib/types';
 import { ProjectPage, ProjectsPage, NewProjectDialog } from './features/projects';
 import { DayPanel, JournalPage, ReviewPage, WhatHappenedDialog } from './features/journal';
 import { EstimateFirstHost } from './features/tasks';
@@ -108,6 +109,7 @@ function Shell() {
               <Route path="/insights" element={<InsightsPage />} />
               <Route path="/ladders" element={st.settings.experimental?.ladders ? <LaddersPage /> : <Navigate to="/settings/experimental" replace />} />
               <Route path="/ladders/:id" element={st.settings.experimental?.ladders ? <LadderPage /> : <Navigate to="/settings/experimental" replace />} />
+              <Route path="/alarm-clock" element={ijConfig(st.settings).on ? <AlarmClockPage /> : <Navigate to="/settings/experimental" replace />} />
               <Route path="/settings" element={<Navigate to="/settings/work-day" replace />} />
               <Route path="/settings/:tab" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/my-day" replace />} />

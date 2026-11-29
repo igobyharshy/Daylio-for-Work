@@ -183,7 +183,6 @@ html.native input, html.native textarea, html.native [contenteditable] { -webkit
   .jcal-day .jcal-line, .jcal-day .tag, .jcal-day .vpill { display: none; }
   .jcal-shade { left: 6px; right: 6px; bottom: 6px; height: 4px; }
   .checkin-bar { height: auto; min-height: 48px; flex-wrap: wrap; padding: 6px 6px 6px 14px; }
-  .set-card { padding: 12px 16px; border-radius: 16px; }
   .set-row { flex-wrap: wrap; gap: 8px 16px; }
   .set-row .text { flex: 1 1 180px; }
   .stat { min-width: calc(50% - 6px); }
@@ -363,7 +362,7 @@ body.is-dragging .board { scroll-snap-type: none; }
 @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
   .trk-tags .trk-spacer, .trk-tags > span[style*='width: 32'] { display: none; }
   .trk-arch { flex-wrap: wrap; text-align: left; }
-  .notif-banner { flex-wrap: wrap; padding: 14px 16px !important; }
+  .notif-banner { flex-wrap: wrap; }
   .notif-banner > .t-bm { flex: 1 1 calc(100% - 44px); }
   .notif-banner > .btn { margin-left: auto; }
 }
@@ -430,14 +429,17 @@ body.is-dragging .board { scroll-snap-type: none; }
 
 /* ---------- Planner on phones ---------- */
 @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
-  .planner { gap: 10px; }
-  .pl-head { align-items: stretch; }
-  .pl-actions { width: 100%; justify-content: space-between; gap: 8px; }
-  .pl-actions .seg button { padding: 0 10px; }
-  .pl-week { grid-template-columns: 1fr; gap: 8px; overflow: visible; }
-  .pl-day { min-height: 0; }
-  .pl-day .pl-drop { min-height: 32px; }
-  .pl-chip .pl-more { opacity: 1; }
+  .pl-nav { justify-content: space-between; }
+  .pl-nav .seg button { padding: 0 12px; }
+  /* week: days stacked like My Day's groups, tasks like My Day's rows */
+  .pl-week { grid-template-columns: 1fr; gap: 28px; overflow: visible; padding-bottom: 0; }
+  .pl-day, .pl-day.today, .pl-selday { min-height: 0; background: transparent; padding: 0; border-radius: 0; gap: 8px; }
+  .pl-day header { height: 32px; padding: 0 2px; font: 600 14px/20px var(--font); }
+  .pl-day header .t-ls { color: var(--on-surface); }
+  .pl-day .pl-drop { min-height: 0; gap: 8px; }
+  .pl-day .pl-drop:empty { margin-top: -8px; }
+  body.is-dragging .pl-day .pl-drop:empty { min-height: 56px; margin-top: 0; }
+  .pl-day .pl-add { align-self: flex-start; margin-left: -2px; }
   .pl-month.phone { gap: 2px; }
   .pl-month.phone .pl-cell { min-height: 48px; align-items: center; gap: 2px; padding: 4px 2px; cursor: pointer; }
   .pl-month.phone .pl-cell.sel { box-shadow: inset 0 0 0 2px var(--primary); }
@@ -445,13 +447,16 @@ body.is-dragging .board { scroll-snap-type: none; }
   .pl-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--primary); }
   .pl-dots i.done { background: var(--outline); }
   .pl-dots b { font: 600 10px/8px var(--font); color: var(--primary); }
-  .pl-selday { margin-top: 6px; }
+  .pl-selday { margin-top: 12px; }
   .pl-rowsec { flex-direction: column; gap: 4px; }
   .pl-rowlabel { width: auto; flex-direction: row; gap: 10px; align-items: baseline; }
   .pl-year { grid-template-columns: 1fr; }
-  .pl-sheet-scrim { position: fixed; inset: 0; z-index: 60; background: color-mix(in srgb, #000 40%, transparent); display: flex; align-items: flex-end; }
-  .pl-sheet { width: 100%; max-height: 82vh; display: flex; }
-  .pl-sheet .pl-tray { width: 100%; max-height: 82vh; position: static; border-radius: 24px 24px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  /* "Plan tasks from your projects": the same bottom sheet as every other sheet */
+  .pl-sheet-scrim { position: fixed; inset: 0; z-index: 60; background: var(--scrim); display: flex; align-items: flex-end; animation: fade 150ms var(--ease); }
+  .pl-sheet { width: 100%; max-height: calc(100dvh - var(--sat) - 48px); display: flex; }
+  .pl-sheet .pl-tray { width: 100%; max-height: calc(100dvh - var(--sat) - 48px); position: static; border-radius: 28px 28px 0 0; background: var(--surface-container); padding-top: 8px; padding-bottom: env(safe-area-inset-bottom); }
+  .pl-sheet .pl-tray-list { padding: 0 12px 16px; gap: 20px; }
+  .pl-sheet .pl-tray-group { gap: 8px; }
   .gantt-row { height: 52px; }
   .gantt-lane { touch-action: auto; cursor: pointer; }
   .pl-day { scroll-margin-top: 72px; }
@@ -461,9 +466,9 @@ body.is-dragging .board { scroll-snap-type: none; }
 
 /* Interval journal on phones: everything stacks; controls take the full width */
 @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
-  .ijs-hero { padding: 16px; gap: 12px; align-items: flex-start; }
+  .ijs-hero { gap: 12px; align-items: flex-start; }
   .ijs-ic { width: 40px; height: 40px; border-radius: 12px; }
-  .ijs-sec { padding: 16px 16px 18px; gap: 12px; }
+  .ijs-sec { gap: 12px; }
   .ijs-body { gap: 16px; }
   .ijs-field { flex-direction: column; align-items: stretch; gap: 8px; }
   .ijs-ctl { justify-content: stretch; }
@@ -481,7 +486,6 @@ body.is-dragging .board { scroll-snap-type: none; }
   .ijs-seg .seg > button .icon, .ijs-seg .seg > button svg { display: none; }
   .ijs-q { padding: 6px 10px 12px 2px; }
   .ijs-qtext, .ijs-qfoot { margin-left: 10px; }
-  .ijs-try { padding: 16px; }
   .ijs-try > * { flex: 1; justify-content: center; }
   /* Ladders */
   .lad-list { gap: 20px; }
@@ -492,7 +496,6 @@ body.is-dragging .board { scroll-snap-type: none; }
   .lad-detail { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .lad-col { gap: 12px; }
   .lad-panel { padding: 14px 14px 16px; border-radius: 18px; }
-  .lad-head .title .t-hl { font-size: 22px; line-height: 28px; }
   .lad-head-emoji { width: 48px; height: 48px; font-size: 26px; border-radius: 16px; }
   .lad-head .actions { flex-wrap: nowrap; }
   .lad-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -508,4 +511,13 @@ body.is-dragging .board { scroll-snap-type: none; }
   .lad-skip.wide { flex: 1; justify-content: center; }
   .ij-form { gap: 20px; }
   .ij-time { font-size: 56px; line-height: 64px; }
+}
+
+/* ---------- one system (29 Nov housekeeping) ----------
+   Every page: the title starts at the same spot; cards share one padding and corner; More only lights up
+   for the places it holds. */
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  :root { --card-py: 12px; --card-px: 16px; --card-r: 16px; }
+  .page-head { min-height: 0; }
+  .page-head .title { align-self: flex-start; }
 }

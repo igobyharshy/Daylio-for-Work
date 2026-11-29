@@ -6,6 +6,7 @@ import { isDone } from '../lib/time';
 import type { IconName } from '../ui/Icon';
 import { todayISO } from '../lib/time';
 import { isFor } from '../lib/habits';
+import { ijConfig } from '../lib/types';
 
 export interface NavItem { to: string; label: string; icon: IconName; on: IconName; badge: number; badgeTip?: string; experimental?: boolean }
 
@@ -28,6 +29,8 @@ export function useNavItems(): NavItem[] {
     const open = st.habits.filter(h => !h.archived && isFor(h, today) && !st.habitLogs.some(l => l.habitId === h.id && l.day === today)).length;
     items.push({ to: '/ladders', label: 'Ladders', icon: 'ladder', on: 'ladderFill', badge: open, badgeTip: `${open} ${open === 1 ? 'habit' : 'habits'} to log today`, experimental: true });
   }
+  // the alarm clock method's settings live on their own page while it's on
+  if (ijConfig(st.settings).on) items.push({ to: '/alarm-clock', label: 'Alarm clock', icon: 'alarmOn', on: 'alarmOn', badge: 0, experimental: true });
   return items;
 }
 

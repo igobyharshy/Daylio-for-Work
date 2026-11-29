@@ -108,12 +108,14 @@ public class IntervalAlarmPlugin extends Plugin {
     public void later(PluginCall call) {
         Context c = getContext();
         long slot = IJStore.pendingSlot(c);
-        int min = call.getInt("minutes", 10);
+        // snooze: 5, 10 or 15 minutes (never longer). A snoozed strict check-in comes back strict.
+        int min = Math.max(1, Math.min(15, call.getInt("minutes", 10)));
+        boolean strict = Boolean.TRUE.equals(call.getBoolean("strict", false));
         String style = IJStore.pendingStyle(c);
         IJStore.clearPending(c);
         IJAlarmService.send(c, IJAlarmService.ACTION_FINISH);
         if (getActivity() instanceof MainActivity) getActivity().runOnUiThread(() -> ((MainActivity) getActivity()).releaseCheckinLock());
-        IJScheduler.once(c, System.currentTimeMillis() + min * 60_000L, IJScheduler.RC_LATER, slot > 0 ? slot : System.currentTimeMillis(), style, false);
+        IJScheduler.once(c, System.currentTimeMillis() + min * 60_000L, IJScheduler.RC_LATER, slot > 0 ? slot : System.currentTimeMillis(), style, strict);
         call.resolve();
     }
 

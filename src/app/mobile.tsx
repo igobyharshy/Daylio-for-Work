@@ -1,6 +1,6 @@
 // Phone layout (top app bar, bottom navigation, mini player) and the Android-app glue
 // (back button, system bars, timer notifications). Desktop never renders these.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { App as CapApp } from '@capacitor/app';
 import { LocalNotifications } from '@capacitor/local-notifications';
@@ -52,8 +52,9 @@ export function BottomNav() {
   const ma = useAnchor<HTMLButtonElement>();
   const moreBtn = useRef<HTMLButtonElement>(null);
   const swipe = useRef<{ y: number; x: number } | null>(null);
-  const inBar = bar.some(i => loc.pathname.startsWith(i.to));
   const hidden = items.filter(i => !bar.includes(i));
+  // More lights up only on a page it holds (not on Settings, which isn't a place in the bar)
+  const inMore = hidden.some(i => loc.pathname.startsWith(i.to));
   const hiddenBadge = hidden.reduce((n, i) => n + i.badge, 0);
   const openMore = () => { if (moreBtn.current) ma.open(moreBtn.current); };
   return (
@@ -80,7 +81,7 @@ export function BottomNav() {
         );
       })}
       {more && (
-        <button ref={moreBtn} className={cx('m-nav-item', (!inBar || ma.isOpen) && 'on')} aria-label="More places" aria-expanded={ma.isOpen} onClick={e => ma.isOpen ? ma.close() : ma.open(e)}>
+        <button ref={moreBtn} className={cx('m-nav-item', (inMore || ma.isOpen) && 'on')} aria-label="More places" aria-expanded={ma.isOpen} onClick={e => ma.isOpen ? ma.close() : ma.open(e)}>
           <span className="m-ind state"><Icon name="apps" />{hiddenBadge > 0 && <span className="m-badge dot" />}</span>
           <span className="m-label">More</span>
         </button>
@@ -90,12 +91,15 @@ export function BottomNav() {
   );
 }
 
+/** More: the places that aren't in the bar. The pin button (top right) switches to choosing the bar:
+ *  every place shows, each with a pin. */
 function MoreSheet({ anchor, onClose, items, bar }: { anchor: HTMLElement | null; onClose: () => void; items: NavItem[]; bar: NavItem[] }) {
   const st = useStore();
   const nav = useNavigate();
   const loc = useLocation();
   const pins = bar.map(i => i.to);
   const toast = useToast();
+  const [editing, setEditing] = useState(false);
   const toggle = (to: string) => {
     if (pins.includes(to)) {
       if (pins.length <= 1) return;
@@ -104,12 +108,20 @@ function MoreSheet({ anchor, onClose, items, bar }: { anchor: HTMLElement | null
       toast.show('The bar holds four. Unpin one first.');
     } else st.updateSettings({ navPins: [...pins, to] });
   };
+  const shown = editing ? items : items.filter(i => !pins.includes(i.to));
   return (
     <Popover anchor={anchor} onClose={onClose} className="m-more">
       <div className="m-more-in">
-        <div className="m-more-head"><span className="t-ts">All places</span><span className="t-bs muted">Pin up to four to the bar</span></div>
+        <div className="m-more-head">
+          <span className="col grow" style={{ minWidth: 0 }}>
+            <span className="t-ts">{editing ? 'Choose the bar' : 'More'}</span>
+            {editing && <span className="t-bs muted">Pin up to four. The rest stay here.</span>}
+          </span>
+          <IBtn icon={editing ? 'pinFill' : 'pin'} kind={editing ? 'selected' : 'standard'} tip={false}
+            label={editing ? 'Done choosing the bar' : 'Choose what’s in the bar'} onClick={() => setEditing(!editing)} />
+        </div>
         <div className="m-more-grid">
-          {items.map(it => {
+          {shown.map(it => {
             const active = loc.pathname.startsWith(it.to), pinned = pins.includes(it.to);
             return (
               <div key={it.to} className={cx('m-more-tile', active && 'on')}>
@@ -118,9 +130,11 @@ function MoreSheet({ anchor, onClose, items, bar }: { anchor: HTMLElement | null
                   <span className="m-more-label">{it.label}</span>
                   {it.experimental && <span className="m-more-exp">Experimental</span>}
                 </button>
-                <button className={cx('m-more-pin state', pinned && 'on')} aria-pressed={pinned} aria-label={pinned ? `Unpin ${it.label} from the bar` : `Pin ${it.label} to the bar`} onClick={() => toggle(it.to)}>
-                  <Icon name={pinned ? 'pinFill' : 'pin'} size={18} />
-                </button>
+                {editing && (
+                  <button className={cx('m-more-pin state', pinned && 'on')} aria-pressed={pinned} aria-label={pinned ? `Unpin ${it.label} from the bar` : `Pin ${it.label} to the bar`} onClick={() => toggle(it.to)}>
+                    <Icon name={pinned ? 'pinFill' : 'pin'} size={18} />
+                  </button>
+                )}
               </div>
             );
           })}

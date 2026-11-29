@@ -95,24 +95,33 @@ export function PlannerPage() {
   const isNow = today >= range[0] && today <= range[1];
   const [trayOpen, setTrayOpen] = useState(false);
   const projects = st.projects.filter(p => !p.archived && !p.isInbox);
+  // scale and moving through time: beside the mode on a computer, a row of its own on a phone
+  const nav = (
+    <div className="pl-nav">
+      <Seg value={scale} onChange={setScale} items={[{ value: 'week', label: phone ? 'W' : 'Week', tip: 'Week' }, { value: 'month', label: phone ? 'M' : 'Month', tip: 'Month' }, { value: 'quarter', label: phone ? 'Q' : 'Quarter', tip: 'Quarter' }, { value: 'year', label: phone ? 'Y' : 'Year', tip: 'Year' }]} />
+      <div className="row gap-2">
+        <IBtn icon="chevLeft" label={`Previous ${scale}`} onClick={() => setAnchor(step(scale, anchor, -1))} />
+        <Btn kind={isNow ? 'text' : 'tonal'} onClick={() => setAnchor(today)} disabled={isNow}>Today</Btn>
+        <IBtn icon="chevRight" label={`Next ${scale}`} onClick={() => setAnchor(step(scale, anchor, 1))} />
+      </div>
+    </div>
+  );
 
   return (
     <div className={cx('planner', phone && 'phone')}>
-      <div className="page-head pl-head">
+      <div className="page-head">
         <div className="title">
-          <h1 className="t-hm">Planner</h1>
+          <span className="t-hl">Planner</span>
           <span className="t-bm c-muted">{rangeLabel(scale, range)}</span>
         </div>
-        <div className="actions pl-actions">
-          <Seg value={mode} onChange={setMode} items={[{ value: 'tasks', label: 'Tasks', icon: 'checklist' }, { value: 'projects', label: 'Projects', icon: 'gantt' }]} />
-          <Seg value={scale} onChange={setScale} items={[{ value: 'week', label: phone ? 'W' : 'Week', tip: 'Week' }, { value: 'month', label: phone ? 'M' : 'Month', tip: 'Month' }, { value: 'quarter', label: phone ? 'Q' : 'Quarter', tip: 'Quarter' }, { value: 'year', label: phone ? 'Y' : 'Year', tip: 'Year' }]} />
-          <div className="row gap-2">
-            <IBtn icon="chevLeft" label={`Previous ${scale}`} onClick={() => setAnchor(step(scale, anchor, -1))} />
-            <Btn kind={isNow ? 'text' : 'tonal'} onClick={() => setAnchor(today)} disabled={isNow}>Today</Btn>
-            <IBtn icon="chevRight" label={`Next ${scale}`} onClick={() => setAnchor(step(scale, anchor, 1))} />
-          </div>
+        <div className="actions">
+          <Seg value={mode} onChange={setMode} items={phone
+            ? [{ value: 'tasks', icon: 'checklist', tip: 'Tasks' }, { value: 'projects', icon: 'gantt', tip: 'Projects' }]
+            : [{ value: 'tasks', label: 'Tasks', icon: 'checklist' }, { value: 'projects', label: 'Projects', icon: 'gantt' }]} />
+          {!phone && nav}
         </div>
       </div>
+      {phone && nav}
 
       {mode === 'tasks' && (
         <div className="row gap-6 pl-focus">
@@ -214,30 +223,56 @@ function TaskChip({ t, drag, tray, compact, day }: { t: Task; drag: Drag; tray?:
   const done = isDone(t);
   const n = spanDays(t);
   const late = !done && !!planLast(t) && planLast(t)! < todayISO();
-  const cover = p && !p.isInbox ? coverColor[p.cover]?.[1] : undefined;
   const cont = day && n > 1 ? (day === t.myDayDate ? 'first' : day === planLast(t) ? 'last' : 'mid') : null;
+  const phone = useIsMobile();
+  const menuBtn = tray
+    ? <IBtn sm={!phone} icon="event" label="Pick a day" tip={false} className="no-drag" onClick={e => { e.stopPropagation(); pa.open(e as any); }} />
+    : <IBtn sm={!phone} icon="moreV" label="More" tip={false} className={cx('no-drag', !phone && 'row-more')} onClick={e => { e.stopPropagation(); ma.open(e as any); }} />;
+  const check = (sm: boolean) => (
+    <button className={cx('check', sm && 'sm', done && 'on')} aria-label={done ? 'Mark not done' : 'Mark done'} onClick={e => { e.stopPropagation(); act.toggleDone(t); }}>
+      <Icon name={done ? 'checkCircle' : 'circle'} size={sm ? 20 : undefined} />
+    </button>
+  );
+  // the same pieces as a task anywhere else: project · estimate (· days · due · not done yet)
+  const meta = <>
+    {p && !p.isInbox ? <><Glyph v={p.emoji} /> {p.name}</> : 'Inbox'}
+    {t.estimateMin ? ` · ${fmtMin(totalEstimateMin(t))}` : ''}
+    {n > 1 ? ` · ${n} days` : ''}
+    {tray && t.dueDate ? ` · due ${cap(fmt(t.dueDate, { day: 'numeric', month: 'short' }))}` : ''}
+    {late && <span className="c-error"> · not done yet</span>}
+  </>;
+  const common = {
+    ...drag(t.id),
+    onClick: () => ui.openTask(t.id),
+    onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); ma.open(e as any); },
+  };
   return (
     <>
-      <div className={cx('pl-chip state', compact && 'compact', done && 'done', late && 'late', cont && 'span-' + cont)} {...drag(t.id)}
-        style={cover ? { '--pc': cover } as React.CSSProperties : undefined}
-        onClick={() => ui.openTask(t.id)} onContextMenu={e => { e.preventDefault(); ma.open(e as any); }}>
-        {!compact && !day && <button className={cx('check sm', done && 'on')} aria-label={done ? 'Mark not done' : 'Mark done'} onClick={e => { e.stopPropagation(); act.toggleDone(t); }}><Icon name={done ? 'check' : 'circle'} size={16} /></button>}
-        <span className="col grow" style={{ minWidth: 0 }}>
-          <span className={cx('t-bm ellipsis pl-title', done && 'c-muted')}>{t.title || 'Untitled task'}</span>
-          {!compact && (
-            <span className="t-bs c-muted ellipsis">
-              {p && !p.isInbox ? <><Glyph v={p.emoji} /> {p.name}</> : 'Inbox'}
-              {t.estimateMin ? ` · ${fmtMin(totalEstimateMin(t))}` : ''}
-              {n > 1 ? ` · ${n} days` : ''}
-              {tray && t.dueDate ? ` · due ${cap(fmt(t.dueDate, { day: 'numeric', month: 'short' }))}` : ''}
-              {late ? ' · not done yet' : ''}
-            </span>
-          )}
-        </span>
-        {tray
-          ? <IBtn sm icon="event" label="Pick a day" tip={false} className="no-drag" onClick={e => { e.stopPropagation(); pa.open(e as any); }} />
-          : !compact && <IBtn sm icon="more" label="More" tip={false} className="no-drag pl-more" onClick={e => { e.stopPropagation(); ma.open(e as any); }} />}
-      </div>
+      {compact ? (
+        <div className={cx('pl-chip compact state', done && 'done', late && 'late', cont && 'span-' + cont)} {...common}>
+          <span className={cx('ellipsis pl-title', done && 'c-muted')}>{t.title || 'Untitled task'}</span>
+        </div>
+      ) : phone ? (
+        // phones: exactly a My Day row (check, title, one quiet line), with the planner's menu
+        <div className={cx('task-row phone pl-item', done && 'done', cont && 'span-' + cont)} {...common}>
+          {check(false)}
+          <div className="text">
+            <span className="title clamp2">{t.title || 'Untitled task'}</span>
+            <span className="line ellipsis">{meta}</span>
+          </div>
+          <div className="trail">{menuBtn}</div>
+        </div>
+      ) : (
+        // computers: a board card, like My Day's board (the day columns are too narrow for a check)
+        <div className={cx('kcard pl-item', done && 'done', cont && 'span-' + cont)} {...common}>
+          <div className="row gap-4" style={{ alignItems: 'flex-start' }}>
+            {tray && check(true)}
+            <span className={cx('t-bl grow pl-title clamp3', done && 'c-muted')} style={{ paddingTop: tray ? 4 : 0 }}>{t.title || 'Untitled task'}</span>
+            {menuBtn}
+          </div>
+          <span className="t-bs c-muted pl-meta clamp2" style={tray ? { paddingLeft: 32 } : undefined}>{meta}</span>
+        </div>
+      )}
       {ma.isOpen && <ChipMenu t={t} anchor={ma.el} onClose={ma.close} />}
       {pa.isOpen && <PickDay t={t} anchor={pa.el} onClose={pa.close} />}
     </>
@@ -326,18 +361,19 @@ function WeekTasks({ range, tasks, drag, focus }: { range: [string, string]; tas
       {days.map(d => {
         const ts = tasks.filter(t => onDay(t, d)).sort((a, b) => Number(isDone(a)) - Number(isDone(b)) || spanDays(b) - spanDays(a) || a.sort - b.sort);
         const est = sumMin(ts);
+        const estTag = est > 0 ? <span className="t-bs c-muted tnum pl-est" data-tip="Estimated work planned">{fmtMin(Math.round(est))}</span> : null;
         return (
           <section key={d} className={cx('pl-day', d === today && 'today', d < today && 'past')}>
             <header>
               <span className="t-ls">{fmt(d, { weekday: 'short' })}</span>
               <span className="pl-daynum tnum">{parseDate(d).getDate()}</span>
               <span className="grow" />
-              {est > 0 && <span className="t-bs c-muted tnum" data-tip="Estimated work planned">{fmtMin(Math.round(est))}</span>}
+              {phone && estTag}
             </header>
             <div className="pl-drop" data-drop-group={`d:${d}`}>
               {ts.map(t => <TaskChip key={t.id + d} t={t} drag={drag} day={d} />)}
             </div>
-            <DayAdd day={d} focus={focus} />
+            <div className="pl-foot"><DayAdd day={d} focus={focus} />{!phone && estTag}</div>
           </section>
         );
       })}

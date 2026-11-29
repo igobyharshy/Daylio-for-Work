@@ -45,7 +45,7 @@ export function InsightsPage() {
       ) : (
         <>
           {data.avgOver > 0 && (
-            <div className="row gap-16" style={{ background: 'var(--tertiary-container)', color: 'var(--on-tertiary-container)', borderRadius: 16, padding: '16px 20px' }}>
+            <div className="row gap-16 banner" style={{ background: 'var(--tertiary-container)', color: 'var(--on-tertiary-container)' }}>
               <Icon name="lightbulb" /><span className="t-bm">{periodWord[0].toUpperCase() + periodWord.slice(1)} you usually run about {fmtMin(data.avgOver)} over. Try adding {fmtMin(Math.ceil(data.avgOver / 5) * 5)} when you set an estimate.</span>
             </div>
           )}
@@ -55,7 +55,7 @@ export function InsightsPage() {
             <div className="stat"><span className="t-bm c-muted">Streak within estimate</span><span className="t-hm">{data.streak} {data.streak === 1 ? 'day' : 'days'}</span><span className="t-bs c-muted">Best: {data.best} {data.best === 1 ? 'day' : 'days'}</span></div>
             <div className="stat"><span className="t-bm c-muted">Due dates met</span><span className="t-hm">{data.duePct ?? '—'}{data.duePct != null && '%'}</span><span className="t-bs c-muted">of tasks with a due date</span></div>
           </div>
-          <div className="card col gap-16" style={{ padding: 20 }}>
+          <div className="card pad col gap-16">
             <div className="col gap-2"><span className="t-tm">Within estimate, by {data.byWeek ? 'week' : 'day'}</span><span className="t-bs c-muted">Share of finished tasks that came in at or under their estimate</span></div>
             <div className="row gap-12" style={{ alignItems: 'flex-start' }}>
               <div className="col t-bs c-muted" style={{ width: 40, height: 188, justifyContent: 'space-between', alignItems: 'flex-end' }}><span>100%</span><span>50%</span><span>0%</span></div>
@@ -74,7 +74,7 @@ export function InsightsPage() {
             </div>
           </div>
           <div className="row gap-16" style={{ alignItems: 'flex-start' }}>
-            <div className="card col gap-8 grow" style={{ padding: 20, flexBasis: 0 }}>
+            <div className="card pad col gap-8 grow" style={{ flexBasis: 0 }}>
               <div className="col gap-2" style={{ paddingBottom: 8 }}><span className="t-tm">Average overrun by project</span><span className="t-bs c-muted">Minutes over estimate, on average</span></div>
               {byProj.map(({ p, over }) => (
                 <div key={p.id} className="row gap-16" style={{ height: 40 }}>
@@ -84,7 +84,7 @@ export function InsightsPage() {
                 </div>
               ))}
             </div>
-            <div className="card col gap-8 grow" style={{ padding: 20, flexBasis: 0 }}>
+            <div className="card pad col gap-8 grow" style={{ flexBasis: 0 }}>
               <div className="col gap-2" style={{ paddingBottom: 8 }}><span className="t-tm">By task length</span><span className="t-bs c-muted">Where your estimates slip most</span></div>
               {data.bucketLen.map(b => (
                 <div key={b.label} className="row gap-16" style={{ height: 40 }}>
@@ -151,7 +151,7 @@ function Patterns({ r, periodLabel }: { r: InsightRange; periodLabel: string }) 
   const yIcon = y.kind === 'metric' ? METRICS.find(m => m.id === y.id)!.icon : trackers.find(t => t.id === y.id)?.icon ?? 'bar';
   return (
     <>
-      <div className="card col gap-16" style={{ padding: '20px 24px' }}>
+      <div className="card pad col gap-16">
         <div className="row" style={{ gap: 10 }}>
           <span className="t-bm c-muted">Compare</span>
           <button className={cx('select-btn outlined state', xa.isOpen && 'active')} onClick={e => xa.open(e)}><Icon name={x.icon} />{x.name}<Icon name="chevDown" /></button>
@@ -180,7 +180,7 @@ function Patterns({ r, periodLabel }: { r: InsightRange; periodLabel: string }) 
           </div>
         )}
       </div>
-      <div className="card col" style={{ padding: '20px 24px 12px' }}>
+      <div className="card pad col">
         <div className="col gap-2" style={{ paddingBottom: 4 }}><span className="t-tm">Patterns we found</span><span className="t-bs c-muted">Checked across all your trackers and task results, {periodLabel.toLowerCase()}. Strongest first.</span></div>
         {!patterns.length && <span className="t-bm c-muted" style={{ padding: '16px 0' }}>Nothing stands out yet. Patterns appear after about a week of check-ins.</span>}
         {patterns.map((p, i) => (

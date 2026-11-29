@@ -87,6 +87,7 @@ await page.goto('http://localhost:4173/settings/experimental'); await page.waitF
 expect(await page.locator('text=Alarm clock method').count() > 0, 'renamed');
 expect(await page.locator('text=Interval journal').count() === 0, 'no "Interval journal" left in settings');
 await page.locator('.ijs-hero [aria-label="Alarm clock method"]').click(); await page.waitForTimeout(300);
+await page.goto('http://localhost:4173/alarm-clock'); await page.waitForTimeout(500);
 await page.screenshot({ path: out + '5-settings.png', fullPage: true });
 expect(await page.locator('.ijs-field:has-text("Ladders")').count() >= 1, 'Ladders row under Also ask');
 await page.locator('.ijs-try .btn:has-text("Preview")').first().click(); await page.waitForSelector('.ij'); await page.waitForTimeout(300);
