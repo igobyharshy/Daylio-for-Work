@@ -8,6 +8,7 @@ import { blockFromRow, blockToRow, checkinFromRow, checkinToRow, entryFromRow, e
 import type { Checkin, TrackerValues } from './trackers';
 import { buildSample } from './seed';
 import { addDays, elapsed, isoDate, nextOccurrence, outcome, parseDate, pinRepeat, todayISO, uid, workSessions, type Outcome } from './time';
+import { markTicked } from './select';
 import { useToast } from '../ui/Toast';
 
 export interface StoreState {
@@ -67,6 +68,8 @@ export interface Store extends StoreState {
   deleteEntry: (id: ID) => void;
   addNotif: (n: Partial<Notif>) => void;
   markNotifsRead: (ids?: ID[]) => void;
+  /** clear notifications (all, or these); returns undo. The rows go after the undo window. */
+  clearNotifs: (ids?: ID[]) => () => void;
   updateSettings: (patch: Partial<Settings> | ((s: Settings) => Partial<Settings>)) => void;
   setDisplayName: (name: string) => void;
   clearSample: () => Promise<void>;
@@ -288,14 +291,19 @@ export function StoreProvider({ session, children }: { session: Session; childre
     if (p && !p.isInbox && ['Not started', 'Backlog'].includes(p.status)) updateProject(p.id, { status: 'In progress' });
   }, [pauseTask, updateTask]);
 
-  const finishTask = useCallback((id: ID, finishedAt = new Date()): Outcome | null => {
+  const finishTask = useCallback((id: ID, at?: Date): Outcome | null => {
     const s = stateRef.current;
     const t = s.tasks.find(x => x.id === id);
     if (!t) return null;
+    // finished = when the work stopped. A running timer stops now; otherwise the last stretch in the time log
+    // ended it (worked 1–3 pm yesterday, ticked today → finished yesterday 3 pm). No log → now.
+    const lastEnd = t.runStartedAt ? null : t.sessions.reduce<string | null>((m, x) => x.e && (!m || x.e > m) ? x.e : m, null);
+    const finishedAt = at ?? (lastEnd ? new Date(lastEnd) : new Date());
+    if (isoDate(finishedAt) !== todayISO()) markTicked(id);
     const ms = t.runStartedAt ? elapsed(t, finishedAt.getTime()) : t.elapsedMs;
     const done: Task = { ...t, elapsedMs: ms, runStartedAt: null, finishedAt: finishedAt.toISOString(), status: 'Done' };
     const o = outcome(done, s.settings);
-    const needs = t.reflection === 'none' && ((o.diffMin ?? 0) > 0 || (o.lateMin ?? 0) > 0);
+    const needs = s.settings.reflections !== false && t.reflection === 'none' && ((o.diffMin ?? 0) > 0 || (o.lateMin ?? 0) > 0);
     // repeating task: the next one is created now (To Do style), so there's never a pile of missed copies
     let repeat = t.repeat;
     if (t.repeat && !t.isSample && !(t.repeat.nextId && s.tasks.some(x => x.id === t.repeat!.nextId))) {
@@ -614,6 +622,15 @@ export function StoreProvider({ session, children }: { session: Session; childre
     write(supabase.from('notifications').update({ read_at: now }).in('id', targets));
   }, [write]);
 
+  const clearNotifs = useCallback((ids?: ID[]) => {
+    const gone = stateRef.current.notifs.filter(n => !ids || ids.includes(n.id));
+    if (!gone.length) return () => {};
+    const set = new Set(gone.map(n => n.id));
+    setState(st => ({ ...st, notifs: st.notifs.filter(n => !set.has(n.id)) }));
+    const cancel = later('n' + gone.map(n => n.id).join(','), () => write(supabase.from('notifications').delete().in('id', [...set])));
+    return () => { cancel(); setState(st => ({ ...st, notifs: [...gone.filter(n => !st.notifs.some(x => x.id === n.id)), ...st.notifs].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) })); };
+  }, [later, write]);
+
   // ---------- settings ----------
   const updateSettings = useCallback((patch: Partial<Settings> | ((s: Settings) => Partial<Settings>)) => {
     // build on the newest settings, even when two changes land before the next render
@@ -760,11 +777,11 @@ export function StoreProvider({ session, children }: { session: Session; childre
         addProject, updateProject, deleteProject, addEntry, updateEntry, deleteEntry,
         addHabit, updateHabit, deleteHabit, logHabit,
       }),
-      addNotif, markNotifsRead, updateSettings, setDisplayName, clearSample, saveCheckin, skipCheckin, undo, redo,
+      addNotif, markNotifsRead, clearNotifs, updateSettings, setDisplayName, clearSample, saveCheckin, skipCheckin, undo, redo,
       checkinFor: (day: string) => state.checkins.find(c => c.day === day),
       hasSample: state.projects.some(p => p.isSample) || state.tasks.some(t => t.isSample) || state.entries.some(e => e.isSample) || state.checkins.some(c => c.isSample),
     };
-  }, [state, mark, undo, redo, setStartTime, editSession, saveLog, resetTimer, planTask, addBlock, updateBlock, removeBlock, setStatus, removeTask, removeEntry, removeProject, saveCheckin, skipCheckin, addTask, updateTask, deleteTask, startTask, pauseTask, finishTask, reopenTask, skipOccurrence, reEstimate, setFinishTime, addProject, updateProject, deleteProject, addEntry, updateEntry, deleteEntry, addHabit, updateHabit, deleteHabit, logHabit, addNotif, markNotifsRead, updateSettings, setDisplayName, clearSample]);
+  }, [state, mark, undo, redo, setStartTime, editSession, saveLog, resetTimer, planTask, addBlock, updateBlock, removeBlock, setStatus, removeTask, removeEntry, removeProject, saveCheckin, skipCheckin, addTask, updateTask, deleteTask, startTask, pauseTask, finishTask, reopenTask, skipOccurrence, reEstimate, setFinishTime, addProject, updateProject, deleteProject, addEntry, updateEntry, deleteEntry, addHabit, updateHabit, deleteHabit, logHabit, addNotif, markNotifsRead, clearNotifs, updateSettings, setDisplayName, clearSample]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

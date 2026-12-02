@@ -112,7 +112,7 @@ function ViewOptions({ anchor, onClose, showRows, phoneView }: { anchor: HTMLEle
         {phoneView && <>
           <span className="t-ts" style={{ padding: '0 16px 8px' }}>View</span>
           <div className="row gap-8" style={{ padding: '0 16px 4px' }}>
-            <Seg value={phoneView.view} onChange={v => st.updateSettings({ myDayView: v })} items={[{ value: 'list', icon: 'list', label: 'List' }, { value: 'board', icon: 'board', label: 'Board' }, { value: 'timeline', icon: 'timeline', label: 'Timeline' }]} />
+            <Seg value={phoneView.view} onChange={v => { st.updateSettings({ myDayView: v }); if (v === 'timeline') onClose(); }} items={[{ value: 'list', icon: 'list', label: 'List' }, { value: 'board', icon: 'board', label: 'Board' }, { value: 'timeline', icon: 'timeline', label: 'Timeline' }]} />
             <span className="grow" />
             {phoneView.view !== 'timeline' && <FilterButton value={phoneView.filter} onChange={phoneView.setFilter} showProjects />}
           </div>

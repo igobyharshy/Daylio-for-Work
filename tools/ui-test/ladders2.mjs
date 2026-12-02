@@ -17,7 +17,7 @@ await page.goto('http://localhost:4173/');
 await page.fill('input[name=email]', 'a@b.c'); await page.fill('input[name=password]', 'test-password');
 await page.click('button[type=submit]'); await page.waitForSelector('.content'); await page.waitForTimeout(800);
 await page.goto('http://localhost:4173/settings/experimental'); await page.waitForTimeout(400);
-await page.locator('.ijs-hero [aria-label="Ladders"]').click(); await page.waitForTimeout(200);
+await page.locator('.ijs-hero [aria-label="Habit Ladders"]').click(); await page.waitForTimeout(200);
 await page.goto('http://localhost:4173/ladders'); await page.waitForSelector('.lad-empty');
 
 // 1. Workout template -> 5 times a week, custom missed label, stays on the list
@@ -84,9 +84,9 @@ expect(await page.locator('.lad-card svg.glyph-md').count() === 1, 'Material ico
 
 // 6. alarm clock method: renamed, headings, check-in + ladders screens
 await page.goto('http://localhost:4173/settings/experimental'); await page.waitForTimeout(500);
-expect(await page.locator('text=Alarm clock method').count() > 0, 'renamed');
+expect(await page.locator('text=Alarm Journaling').count() > 0, 'renamed');
 expect(await page.locator('text=Interval journal').count() === 0, 'no "Interval journal" left in settings');
-await page.locator('.ijs-hero [aria-label="Alarm clock method"]').click(); await page.waitForTimeout(300);
+await page.locator('.ijs-hero [aria-label="Alarm Journaling"]').click(); await page.waitForTimeout(300);
 await page.goto('http://localhost:4173/alarm-clock'); await page.waitForTimeout(500);
 await page.screenshot({ path: out + '5-settings.png', fullPage: true });
 expect(await page.locator('.ijs-field:has-text("Ladders")').count() >= 1, 'Ladders row under Also ask');

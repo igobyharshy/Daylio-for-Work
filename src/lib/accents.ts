@@ -71,17 +71,17 @@ export const ACCENTS = [
     ]
   },
   {
-    "id": "amber",
-    "label": "Amber",
+    "id": "crimson",
+    "label": "Crimson",
     "light": [
-      "#7a590c",
-      "#ffdea6",
-      "#fff8f3"
+      "#bf0229",
+      "#ffdad8",
+      "#fff8f7"
     ],
     "dark": [
-      "#edc06c",
-      "#5d4200",
-      "#17130b"
+      "#ffb3b1",
+      "#92001c",
+      "#1a1111"
     ]
   },
   {

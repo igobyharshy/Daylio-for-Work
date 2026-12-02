@@ -106,7 +106,7 @@ export function Engine() {
       // End-of-day reflection reminder
       const eod = atTime(today, s.workEnd).getTime();
       if (now >= eod && s.lastReflectionPrompt !== today) {
-        const n = needsReflection(st.tasks, now).length;
+        const n = needsReflection(st.settings.reflections === false ? [] : st.tasks, now).length;
         if (n > 0) {
           st.updateSettings({ lastReflectionPrompt: today });
           notify({ kind: 'reflection', title: 'Reflection reminder', body: 'Some tasks ran over or finished late today. Write a line on each while it’s fresh.' }, s.notif.reflectionReminder, () => nav('/journal/review'), 'eod');

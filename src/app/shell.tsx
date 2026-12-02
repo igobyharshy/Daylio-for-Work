@@ -7,6 +7,7 @@ import { Icon } from '../ui/Icon';
 import { Btn, Chip, IBtn, Popover, Tag, cx, useAnchor, type Placement } from '../ui/kit';
 import { Glyph } from '../ui/Glyph';
 import { needsReflection, tagChipTone } from '../lib/select';
+import { SwipeRow } from '../ui/swipe';
 import { TimerChip } from '../features/common';
 import { ACCENTS } from '../lib/accents';
 import { useToast } from '../ui/Toast';
@@ -32,6 +33,7 @@ export function useApplyTheme(theme: 'light' | 'dark' | 'system' = 'light') {
 }
 /** Apply the colour theme (<html data-accent>); purple is the baseline so it clears the attribute. */
 export function useApplyAccent(accent = 'purple') {
+  if (accent === 'amber') accent = 'brown'; // Amber was retired (2 Dec): it looked the same as Brown
   useEffect(() => {
     if (!accent || accent === 'purple') delete document.documentElement.dataset.accent;
     else document.documentElement.dataset.accent = accent;
@@ -43,7 +45,7 @@ export function useApplyAccent(accent = 'purple') {
 /** 12 colour swatches; each shows the theme's accent on its own surface, in the current mode */
 export function AccentPicker({ big }: { big?: boolean }) {
   const st = useStore();
-  const cur = st.settings.accent ?? 'purple';
+  const cur = st.settings.accent === 'amber' ? 'brown' : st.settings.accent ?? 'purple';
   const dark = effectiveTheme() === 'dark';
   return (
     <div className={cx('accent-grid', big && 'big')} role="radiogroup" aria-label="Colour theme">
@@ -160,17 +162,20 @@ export function NotificationsPanel({ anchor, onClose }: { anchor: HTMLElement | 
   const st = useStore();
   const ui = useUI();
   const nav = useNavigate();
+  const toast = useToast();
   const list = st.notifs.slice(0, 30);
-  const reflect = needsReflection(st.tasks).length;
+  const reflect = needsReflection(st.settings.reflections === false ? [] : st.tasks).length;
   const icon = { reminder: 'bellOn', reflection: 'review', over: 'warn', info: 'info' } as const;
   const tone = { reminder: ['var(--primary-container)', 'var(--primary)'], reflection: ['var(--tertiary-container)', 'var(--tertiary)'], over: ['var(--warning-container)', 'var(--warning)'], info: ['var(--surface-high)', 'var(--on-surface-variant)'] } as const;
   return (
     <Popover anchor={anchor} onClose={onClose} placement="below-start">
       <div className="menu" style={{ width: 400, padding: '8px 0' }}>
-        <div className="row" style={{ padding: '8px 8px 8px 24px', minHeight: 48 }}>
+        <div className="row gap-4" style={{ padding: '8px 8px 8px 24px', minHeight: 48 }}>
           <span className="t-tm grow">Notifications</span>
-          <Btn kind="text" disabled={!st.notifs.some(n => !n.readAt)} onClick={() => st.markNotifsRead()}>Mark all read</Btn>
+          {st.notifs.some(n => !n.readAt) && <Btn kind="text" onClick={() => st.markNotifsRead()}>Mark all read</Btn>}
+          {st.notifs.length > 0 && <Btn kind="text" icon="clearAll" onClick={() => { const undo = st.clearNotifs(); toast.show('Notifications cleared', { icon: 'clearAll', action: { label: 'Undo', onClick: undo } }); }}>Clear all</Btn>}
         </div>
+        {list.length > 0 && <div className="t-bs c-muted" style={{ padding: '0 24px 6px' }}>Slide one sideways to clear it</div>}
         {reflect > 0 && (
           <button className="menu-item two state" onClick={() => { nav('/journal/review'); onClose(); }} style={{ padding: '8px 24px', gap: 16 }}>
             <span style={{ width: 40, height: 40, borderRadius: 20, display: 'grid', placeItems: 'center', background: 'var(--tertiary-container)', color: 'var(--tertiary)' }}><Icon name="review" /></span>
@@ -180,12 +185,16 @@ export function NotificationsPanel({ anchor, onClose }: { anchor: HTMLElement | 
         )}
         {list.length === 0 && reflect === 0 && <div className="empty" style={{ padding: 32 }}><Icon name="bell" /><span className="t-bm">You’re all caught up.</span></div>}
         {list.map(n => (
-          <button key={n.id} className="menu-item two state" style={{ padding: '8px 24px', gap: 16, alignItems: 'center' }}
+          <SwipeRow key={n.id} className="notif-swipe" label={n.title}
+            right={{ label: 'Clear', icon: 'close', tone: 'neutral', run: () => { const undo = st.clearNotifs([n.id]); toast.show('Cleared', { action: { label: 'Undo', onClick: undo } }); } }}
+            left={{ label: 'Clear', icon: 'close', tone: 'neutral', run: () => { const undo = st.clearNotifs([n.id]); toast.show('Cleared', { action: { label: 'Undo', onClick: undo } }); } }}>
+          <button className="menu-item two state" style={{ padding: '8px 24px', gap: 16, alignItems: 'center' }}
             onClick={() => { st.markNotifsRead([n.id]); if (n.taskId && st.taskById(n.taskId)) { if (n.kind === 'reflection') nav('/journal/review'); else ui.openTask(n.taskId); } onClose(); }}>
             <span style={{ width: 40, height: 40, borderRadius: 20, display: 'grid', placeItems: 'center', background: tone[n.kind][0], color: tone[n.kind][1], flex: 'none' }}><Icon name={icon[n.kind]} /></span>
             <span className="col grow" style={{ minWidth: 0 }}><span className="t-ts ellipsis">{n.title}</span><span className="sub ellipsis">{n.body}</span><span className="sub">{relDay(isoDate(new Date(n.createdAt))) === 'today' ? '' : cap(relDay(isoDate(new Date(n.createdAt)))) + ' · '}{fmtClock(n.createdAt)}</span></span>
             {!n.readAt && <span className="dot" style={{ background: 'var(--primary)' }} />}
           </button>
+          </SwipeRow>
         ))}
       </div>
     </Popover>

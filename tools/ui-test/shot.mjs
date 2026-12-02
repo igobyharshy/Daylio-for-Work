@@ -15,7 +15,7 @@ for (const phone of [false, true]) {
   await page.fill('input[name=email]', 'a@b.c'); await page.fill('input[name=password]', 'test-password');
   await page.click('button[type=submit]'); await page.waitForSelector('.content'); await page.waitForTimeout(700);
   await page.goto('http://localhost:4173/settings/experimental'); await page.waitForTimeout(400);
-  for (const lab of ['Alarm clock method', 'Ladders']) {
+  for (const lab of ['Alarm Journaling', 'Habit Ladders']) {
     const sw = page.locator(`[role=switch][aria-label="${lab}"]`).first();
     if (await sw.count() && (await sw.getAttribute('aria-checked')) !== 'true') { await sw.click(); await page.waitForTimeout(250); }
   }

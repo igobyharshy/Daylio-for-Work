@@ -13,6 +13,7 @@ import { useIsMobile } from '../lib/native';
 import { statusTone, avgOverrunMin, tagChipTone } from '../lib/select';
 import { useMiniTimer } from './mini';
 import { useDragSort } from './dnd';
+import { noTextPick, pickClick, useSelection } from './selection';
 import {
   atTime, cap, dueAt, dueLabel, fmtClock, fmtDayComma, fmtDayShort, fmtMin, hhmm, isDone, isOverEstimate, isOverdue,
   isoDate, plannedRange, relDay, remainingMs, startBy, timerView, todayISO, totalEstimateMin, uid, repeatLabel,
@@ -259,19 +260,22 @@ function Steps({ t }: { t: Task }) {
     st.addTask({ title: s.title, projectId: t.projectId, myDayDate: t.myDayDate, dueDate: t.dueDate });
     save(t.steps.filter(x => x.id !== s.id));
   };
+  const selx = useSelection(); const picks = selx.kind === 'step' ? selx.ids : [];
   // drag a step up or down (mouse anywhere on the row, touch from the grip)
-  const drag = useDragSort((id, _group, beforeId) => {
-    const moving = t.steps.find(x => x.id === id); if (!moving) return;
-    const rest = t.steps.filter(x => x.id !== id);
+  const drag = useDragSort((_id, _group, beforeId, ids) => {
+    // one step, or several picked with Ctrl/Shift-click: they keep their order
+    const moving = t.steps.filter(x => ids.includes(x.id)); if (!moving.length) return;
+    const rest = t.steps.filter(x => !ids.includes(x.id));
     const i = beforeId ? rest.findIndex(x => x.id === beforeId) : rest.length;
-    rest.splice(i < 0 ? rest.length : i, 0, moving);
+    rest.splice(i < 0 ? rest.length : i, 0, ...moving);
     if (rest.some((x, k) => x.id !== t.steps[k].id)) save(rest);
   });
   return (
     <div className="steps">
       <div className="steps-list" data-drop-group={'steps-' + t.id}>
         {t.steps.map(s => (
-          <div key={s.id} className={cx('step-row', s.done && 'done')} {...drag(s.id)}>
+          <div key={s.id} className={cx('step-row', s.done && 'done', picks.includes(s.id) && 'sel-multi')} {...drag(s.id)} data-sel-id={s.id} data-sel-kind="step"
+            onMouseDown={noTextPick} onClickCapture={e => { if ((e.ctrlKey || e.metaKey || e.shiftKey) && !(e.target as HTMLElement).closest('.check')) pickClick(e, s.id, 'step'); }}>
             <span className="step-grip" data-drag-handle aria-hidden><Icon name="drag" size={16} /></span>
             <button className={cx('check sm', s.done && 'on')} aria-label={s.done ? 'Mark step not done' : 'Mark step done'}
               onClick={() => save(t.steps.map(x => x.id === s.id ? { ...x, done: !x.done } : x))}>

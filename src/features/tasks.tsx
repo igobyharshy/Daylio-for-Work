@@ -16,6 +16,7 @@ import {
 import { avgOverrunMin, sortBetween, statusGroups } from '../lib/select';
 import { Ring } from '../ui/kit';
 import { useDragSort } from './dnd';
+import { noTextPick, pickClick, useSelection } from './selection';
 import { useIsMobile } from '../lib/native';
 
 // ---------- small pieces ----------
@@ -76,7 +77,7 @@ export function useTaskActions() {
     toast.show(parts.join(' · '), {
       icon: over ? 'warn' : 'checkCircle',
       action: { label: 'Undo', onClick: () => { st.reopenTask(t.id); if (wasRunning) st.startTask(t.id); } },
-      action2: over ? { label: 'What happened?', onClick: () => ui.newEntry({ taskIds: [t.id], source: wasOver || (o.diffMin ?? 0) > 0 ? 'overEstimate' : 'late' }) } : undefined,
+      action2: over && st.settings.reflections !== false ? { label: 'What happened?', onClick: () => ui.newEntry({ taskIds: [t.id], source: wasOver || (o.diffMin ?? 0) > 0 ? 'overEstimate' : 'late' }) } : undefined,
     });
   };
   const start = (t: Task) => {
@@ -282,6 +283,7 @@ export function TaskRow({ t, showProject = true, showSun = false, carry = false,
   const inMyDay = act.inMyDay(t);
   const ma = useAnchor();
   const isFlash = flash?.id === t.id && Date.now() - flash.at < 1500;
+  const picked = useSelection().ids.includes(t.id);
   // calm rows: just the title; details fade in on hover. A live or paused timer stays visible.
   const calm = (st.settings.rowDetails ?? 'hover') === 'hover';
   // phones: no hover, so rows stay calm: the title and one quiet line of the details picked in View options
@@ -308,8 +310,8 @@ export function TaskRow({ t, showProject = true, showSun = false, carry = false,
   if (!done && t.remindAt && !t.remindedAt) meta.push(<span className="m" data-tip={`Reminder ${relDay(isoDate(new Date(t.remindAt)))} ${fmtClock(t.remindAt)}`}><Icon name="bell" /></span>);
 
   if (phone) return (
-    <div ref={rowRef} {...merge(drag, swipe)} className={cx('task-row phone', done && 'done', amber && 'amber', running && 'live', ui.taskId === t.id && 'sel', isFlash && 'flash')}
-      onClick={e => { if (!fromOverlay(e)) ui.openTask(t.id); }} data-task={t.id}
+    <div ref={rowRef} {...merge(drag, swipe)} className={cx('task-row phone', done && 'done', amber && 'amber', running && 'live', ui.taskId === t.id && 'sel', isFlash && 'flash', picked && 'sel-multi')}
+      onClick={e => { if (!fromOverlay(e) && !pickClick(e, t.id, 'task')) ui.openTask(t.id); }} data-task={t.id} data-sel-id={t.id} data-sel-kind="task"
       onContextMenu={e => { e.preventDefault(); if (!drag || (e.nativeEvent as PointerEvent).pointerType === 'mouse') ma.open(e.currentTarget as HTMLElement); }}>
       <button className={cx('check', done && 'on', amber && 'amber')} aria-label={done ? 'Mark not done' : 'Mark done'}
         onClick={e => { e.stopPropagation(); act.toggleDone(t); }}>
@@ -331,8 +333,8 @@ export function TaskRow({ t, showProject = true, showSun = false, carry = false,
   );
 
   return (
-    <div className={cx('task-row', calm && 'calm', done && 'done', amber && 'amber', ui.taskId === t.id && 'sel', isFlash && 'flash')} {...drag}
-      onClick={e => { if (!fromOverlay(e)) ui.openTask(t.id); }} data-task={t.id}>
+    <div className={cx('task-row', calm && 'calm', done && 'done', amber && 'amber', ui.taskId === t.id && 'sel', isFlash && 'flash', picked && 'sel-multi')} {...drag}
+      onMouseDown={noTextPick} onClick={e => { if (!fromOverlay(e) && !pickClick(e, t.id, 'task')) ui.openTask(t.id); }} data-task={t.id} data-sel-id={t.id} data-sel-kind="task">
       {drag && <span className="grip" data-drag-handle aria-hidden><Icon name="drag" /></span>}
       <button className={cx('check', done && 'on', amber && 'amber')} aria-label={done ? 'Mark not done' : 'Mark done'} data-tip={done ? 'Mark not done' : 'Mark done'}
         onClick={e => { e.stopPropagation(); act.toggleDone(t); }}>
@@ -426,16 +428,21 @@ export function NothingRunning() {
 // ---------- moving tasks between groups / positions ----------
 export function useMoveTask(tasks: Task[], myDay = false) {
   const st = useStore();
-  return (id: string, group: string, before: string | null) => {
-    const t = st.taskById(id); if (!t) return;
+  return (id: string, group: string, before: string | null, ids: string[] = [id]) => {
+    if (!st.taskById(id)) return;
     const groups = statusGroups(st.settings.taskStatuses, tasks, myDay);
     const g = groups.find(x => x.def.name === group); if (!g) return;
-    const list = g.tasks.filter(x => x.id !== id);
+    // several picked tasks land together, in the order you see them, spaced evenly between the neighbours
+    const list = g.tasks.filter(x => !ids.includes(x.id));
     const idx = before ? Math.max(0, list.findIndex(x => x.id === before)) : list.length;
-    const sort = sortBetween(list[idx - 1], list[idx]);
-    st.updateTask(id, { sort });
-    const home = groups.find(x => x.tasks.some(y => y.id === id))?.def.name;
-    if (home !== group) st.setStatus(id, group);
+    const prev = list[idx - 1], next = list[idx], n = ids.length;
+    const lo = prev ? prev.sort : next ? next.sort - n - 1 : sortBetween(), hi = next ? next.sort : lo + n + 1;
+    ids.forEach((tid, k) => {
+      if (!st.taskById(tid)) return;
+      st.updateTask(tid, { sort: n === 1 ? sortBetween(prev, next) : lo + ((hi - lo) * (k + 1)) / (n + 1) });
+      const home = groups.find(x => x.tasks.some(y => y.id === tid))?.def.name;
+      if (home !== group) st.setStatus(tid, group);
+    });
   };
 }
 
@@ -725,6 +732,7 @@ function BoardCard({ t, showProject, now, drag, onOpen, act }: { t: Task; showPr
   const p = st.projectById(t.projectId);
   const done = isDone(t);
   const amber = !done && isOverEstimate(t, now);
+  const picked = useSelection().ids.includes(t.id);
   const running = !!t.runStartedAt;
   const ma = useAnchor();
   const phone = useIsMobile() && (st.settings.rowDetails ?? 'hover') === 'hover';
@@ -757,7 +765,8 @@ function BoardCard({ t, showProject, now, drag, onOpen, act }: { t: Task; showPr
     </div>
   );
   return (
-    <div className={cx('kcard', amber && 'amber', ui.taskId === t.id && 'sel', running && 'running')} {...drag} onClick={e => { if (!fromOverlay(e)) onOpen(); }}>
+    <div className={cx('kcard', amber && 'amber', ui.taskId === t.id && 'sel', running && 'running', picked && 'sel-multi')} {...drag} data-sel-id={t.id} data-sel-kind="task"
+      onMouseDown={noTextPick} onClick={e => { if (!fromOverlay(e) && !pickClick(e, t.id, 'task')) onOpen(); }}>
       <div className="row gap-4" style={{ alignItems: 'flex-start' }}>
         <button className={cx('check sm', done && 'on', amber && 'amber')} aria-label={done ? 'Mark not done' : 'Mark done'} onClick={e => { e.stopPropagation(); act.toggleDone(t); }}>
           <Icon name={done ? 'checkCircle' : 'circle'} size={20} />

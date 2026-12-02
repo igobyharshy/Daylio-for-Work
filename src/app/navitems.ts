@@ -16,7 +16,7 @@ export const DEFAULT_PINS = ['/my-day', '/planner', '/projects', '/journal'];
 export function useNavItems(): NavItem[] {
   const st = useStore();
   const left = myDayTasks(st.tasks, st.projects).filter(t => !isDone(t)).length;
-  const reflect = needsReflection(st.tasks).length;
+  const reflect = needsReflection(st.settings.reflections === false ? [] : st.tasks).length;
   const items: NavItem[] = [
     { to: '/my-day', label: 'My Day', icon: 'sun', on: 'sunFill', badge: left },
     { to: '/planner', label: 'Planner', icon: 'planner', on: 'plannerFill', badge: 0 },
@@ -27,10 +27,10 @@ export function useNavItems(): NavItem[] {
   if (st.settings.experimental?.ladders) {
     const today = todayISO();
     const open = st.habits.filter(h => !h.archived && isFor(h, today) && !st.habitLogs.some(l => l.habitId === h.id && l.day === today)).length;
-    items.push({ to: '/ladders', label: 'Ladders', icon: 'ladder', on: 'ladderFill', badge: open, badgeTip: `${open} ${open === 1 ? 'habit' : 'habits'} to log today`, experimental: true });
+    items.push({ to: '/ladders', label: 'Habit Ladders', icon: 'ladder', on: 'ladderFill', badge: open, badgeTip: `${open} ${open === 1 ? 'habit' : 'habits'} to log today`, experimental: true });
   }
   // the alarm clock method's settings live on their own page while it's on
-  if (ijConfig(st.settings).on) items.push({ to: '/alarm-clock', label: 'Alarm clock', icon: 'alarmOn', on: 'alarmOn', badge: 0, experimental: true });
+  if (ijConfig(st.settings).on) items.push({ to: '/alarm-clock', label: 'Alarm Journaling', icon: 'alarmOn', on: 'alarmOn', badge: 0, experimental: true });
   return items;
 }
 

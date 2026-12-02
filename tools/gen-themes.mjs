@@ -14,7 +14,7 @@ export const THEMES = [
   { id: 'teal', label: 'Teal', seed: '#00796b', v: 'tonal' },
   { id: 'green', label: 'Green', seed: '#2e7d32', v: 'tonal' },
   { id: 'olive', label: 'Olive', seed: '#6b7a2a', v: 'tonal' },
-  { id: 'amber', label: 'Amber', seed: '#b8860b', v: 'tonal', warn: '#b3261e' },
+  { id: 'crimson', label: 'Crimson', seed: '#c8102e', v: 'vivid', warn: '#b26a00' }, // replaced Amber (2 Dec): it looked the same as Brown
   { id: 'orange', label: 'Orange', seed: '#e8710a', v: 'tonal', warn: '#7d5260' },
   { id: 'rose', label: 'Rose', seed: '#c2185b', v: 'tonal', warn: '#b26a00' },
   { id: 'brown', label: 'Brown', seed: '#7a5a2e', v: 'tonal' },
@@ -68,6 +68,13 @@ function vars(t, dark) {
       '--secondary-container': hex(n.tone(25)), '--on-secondary-container': hex(n.tone(90)),
       '--outline-variant': hex(n.tone(28)),
     });
+  }
+  // Vivid (Crimson): calm tonal surfaces, but the accent keeps the seed's full colour (tonal spot would dull it to rose-brown)
+  if (t.v === 'vivid') {
+    const p = TonalPalette.fromInt(argbFromHex(t.seed));
+    Object.assign(v, dark
+      ? { '--primary': hex(p.tone(80)), '--on-primary': hex(p.tone(20)), '--primary-container': hex(p.tone(30)), '--on-primary-container': hex(p.tone(90)), '--inverse-primary': hex(p.tone(40)) }
+      : { '--primary': hex(p.tone(40)), '--on-primary': '#ffffff', '--primary-container': hex(p.tone(90)), '--on-primary-container': hex(p.tone(10)), '--inverse-primary': hex(p.tone(80)) });
   }
   // Mono: black / white actions, pure greys
   if (t.v === 'mono') {

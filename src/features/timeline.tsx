@@ -1,5 +1,5 @@
 import { emojiText } from '../ui/Glyph';
-import { Fragment, useLayoutEffect, useMemo, useRef, useState, useEffect } from 'react';
+import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, useEffect } from 'react';
 import { useStore, useNow } from '../lib/store';
 import { useUI } from '../app/ui';
 import type { BlockKind, Task, TimeBlock } from '../lib/types';
@@ -32,9 +32,10 @@ const KINDS: { kind: BlockKind; label: string; icon: IconName }[] = [
   { kind: 'meeting', label: 'Meeting', icon: 'groups' },
   { kind: 'lunch', label: 'Lunch', icon: 'restaurant' },
   { kind: 'break', label: 'Break', icon: 'coffee' },
+  { kind: 'travel', label: 'Travel', icon: 'car' },
   { kind: 'other', label: 'Other', icon: 'event' },
 ];
-const kindOf = (k: BlockKind) => KINDS.find(x => x.kind === k) ?? KINDS[3];
+const kindOf = (k: BlockKind) => KINDS.find(x => x.kind === k) ?? KINDS[KINDS.length - 1];
 
 interface Act { s: number; e: number; i: number; open: boolean }
 type RowT =
@@ -44,6 +45,8 @@ type RowT =
 interface Drag {
   key: string; part: 'plan' | 'act' | 'block'; edge: 'move' | 'start' | 'end'; actIndex?: number;
   x0: number; y0: number; s0: number; e0: number; s: number; e: number; moved: boolean; min: number; max: number;
+  /** the lane's scroll when the drag began: auto-scrolling near the edges keeps the bar under the finger */
+  sl0?: number;
 }
 
 /** bars narrower than this show their label beside them */
@@ -198,15 +201,45 @@ export function TimelineView() {
   const panelRef = useRef<HTMLDivElement>(null);
   const [overPanel, setOverPanel] = useState(false);
 
+  // Touch: hold a bar (~0.35 s) to grab it, so a swipe across the timeline still scrolls it. Mouse: drag right away.
+  const pend = useRef<{ timer: number; done: () => void } | null>(null);
+  const noScroll = useCallback((ev: TouchEvent) => { if (ev.cancelable) ev.preventDefault(); }, []);
   const begin = (e: React.PointerEvent, d: Omit<Drag, 'x0' | 'y0' | 's' | 'e' | 'moved'>) => {
     if (e.button !== 0) return;
     e.stopPropagation();
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    setDrag({ ...d, x0: e.clientX, y0: e.clientY, s: d.s0, e: d.e0, moved: false });
+    const el = e.currentTarget as HTMLElement, pid = e.pointerId, x = e.clientX, y = e.clientY;
+    // a finger is wider than the ends of a short bar: on touch, short bars only move (zoom in to stretch them)
+    if (e.pointerType === 'touch' && d.edge !== 'move' && (el.closest('.tl-bar') as HTMLElement | null)?.offsetWidth! < 72) d = { ...d, edge: 'move' };
+    const grab = () => {
+      try { el.setPointerCapture(pid); } catch { /* finger already gone */ }
+      setDrag({ ...d, x0: x, y0: y, s: d.s0, e: d.e0, moved: false, sl0: scrollRef.current?.scrollLeft ?? 0 });
+    };
+    if (e.pointerType !== 'touch') { grab(); return; }
+    const watch = (ev: PointerEvent) => { if (ev.pointerId === pid && Math.hypot(ev.clientX - x, ev.clientY - y) > 8) stop(); };
+    const stop = () => { if (!pend.current) return; window.clearTimeout(pend.current.timer); pend.current = null; window.removeEventListener('pointermove', watch); window.removeEventListener('pointercancel', stop); };
+    pend.current?.done();
+    pend.current = {
+      done: stop,
+      timer: window.setTimeout(() => {
+        stop();
+        try { navigator.vibrate?.(12); } catch { /* not supported */ }
+        window.addEventListener('touchmove', noScroll, { passive: false });
+        document.body.classList.add('tl-holding');
+        grab();
+      }, 350),
+    };
+    window.addEventListener('pointermove', watch); window.addEventListener('pointercancel', stop);
   };
+  const letGo = () => { window.removeEventListener('touchmove', noScroll); document.body.classList.remove('tl-holding'); };
   const move = (e: React.PointerEvent) => {
     const d = dragRef.current; if (!d) return;
-    const dx = e.clientX - d.x0;
+    // near the left or right edge, scroll the timeline along (touch and mouse)
+    const sc = scrollRef.current;
+    if (sc && d.moved) {
+      const r = sc.getBoundingClientRect();
+      if (e.clientX > r.right - 24) sc.scrollLeft += 6; else if (e.clientX < r.left + labelW + 24) sc.scrollLeft -= 6;
+    }
+    const dx = e.clientX - d.x0 + ((sc?.scrollLeft ?? 0) - (d.sl0 ?? sc?.scrollLeft ?? 0));
     if (!d.moved && Math.abs(dx) < 4 && Math.abs(e.clientY - d.y0) < 4) return;
     // the dragged edge lands on a 5-minute mark; a moved bar keeps its length
     const dt = (dx / hourW) * H;
@@ -221,6 +254,16 @@ export function TimelineView() {
     setDrag({ ...d, s, e: en, moved: true });
   };
   const end = (e: React.PointerEvent, onClick: () => void) => {
+    // a quick tap on a bar (touch, before the hold kicked in) opens it
+    if (pend.current) {
+      pend.current.done();
+      if (e.type === 'pointercancel') return;
+      const stop = (ev: Event) => { ev.stopPropagation(); ev.preventDefault(); };
+      window.addEventListener('click', stop, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 400);
+      onClick(); return;
+    }
+    letGo();
     const d = dragRef.current; setDrag(null);
     const dropOnPanel = overPanel; setOverPanel(false);
     if (!d || e.type === 'pointercancel') return;
@@ -291,6 +334,69 @@ export function TimelineView() {
     st.planTask(id, new Date(Math.max(d0, Math.min(d1 - 15 * MIN, at))));
   };
 
+  // Drag a task from "To plan" onto a time. Pointer-based so it works on phones too: hold (~0.35 s), then drag;
+  // a mouse drags right away. A marker shows the time it lands on; near the edges the timeline and page scroll.
+  const [ghost, setGhost] = useState<{ title: string; x: number; y: number } | null>(null);
+  const dropRef = useRef<number | null>(null);
+  const planDown = (e: React.PointerEvent, t: Task) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button:not(.tl-chip-main)')) return;
+    const pid = e.pointerId, x0 = e.clientX, y0 = e.clientY, touch = e.pointerType === 'touch';
+    let active = false, timer = 0, auto = 0, lx = x0, ly = y0;
+    const title = t.title || 'Untitled task';
+    const start = () => {
+      active = true;
+      if (touch) { try { navigator.vibrate?.(12); } catch { /* no vibration */ } window.addEventListener('touchmove', noScroll, { passive: false }); }
+      document.body.classList.add('is-dragging');
+      setGhost({ title, x: lx, y: ly });
+      auto = window.setInterval(() => {
+        const sc = scrollRef.current, main = document.querySelector('.main') as HTMLElement | null;
+        if (sc) { const r = sc.getBoundingClientRect(); if (ly > r.top && ly < r.bottom) { if (lx > r.right - 40) sc.scrollLeft += 12; else if (lx < r.left + labelW + 30 && lx > r.left + labelW - 40) sc.scrollLeft -= 12; } }
+        if (main) { const r = main.getBoundingClientRect(); if (ly < r.top + 60) main.scrollTop -= 12; else if (ly > r.bottom - 60) main.scrollTop += 12; }
+        aim();
+      }, 16);
+    };
+    const aim = () => {
+      const body = wrapRef.current?.querySelector('.tl-body') as HTMLElement | null, lane = laneRef.current?.getBoundingClientRect(), sc = scrollRef.current?.getBoundingClientRect();
+      if (!body || !lane || !sc) return;
+      const r = body.getBoundingClientRect();
+      const inside = ly >= r.top && ly <= r.bottom && lx >= sc.left + labelW && lx <= sc.right;
+      const at = inside ? timeAtX(lx) : null;
+      dropRef.current = at == null ? null : Math.max(d0, Math.min(d1 - 15 * MIN, at));
+      setDropAt(dropRef.current);
+    };
+    const moveW = (ev: PointerEvent) => {
+      if (ev.pointerId !== pid) return;
+      lx = ev.clientX; ly = ev.clientY;
+      const far = Math.hypot(lx - x0, ly - y0);
+      if (!active) {
+        if (touch) { if (far > 8) done(); return; }
+        if (far > 6) start(); else return;
+      }
+      ev.preventDefault();
+      setGhost({ title, x: lx, y: ly });
+      aim();
+    };
+    const done = (ev?: PointerEvent) => {
+      window.clearTimeout(timer); window.clearInterval(auto);
+      window.removeEventListener('pointermove', moveW); window.removeEventListener('pointerup', done); window.removeEventListener('pointercancel', done);
+      window.removeEventListener('touchmove', noScroll);
+      document.body.classList.remove('is-dragging');
+      setGhost(null); setDropAt(null);
+      if (!active) return;
+      const stop = (x: Event) => { x.stopPropagation(); x.preventDefault(); };
+      window.addEventListener('click', stop, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 300);
+      if (ev?.type === 'pointerup' && dropRef.current != null) {
+        const at = new Date(dropRef.current);
+        st.planTask(t.id, at);
+        toast.show(`Planned “${title}” at ${fmtClock(at)}`, { icon: 'schedule', action: { label: 'Undo', onClick: () => st.planTask(t.id, null) } });
+      }
+      dropRef.current = null;
+    };
+    if (touch) timer = window.setTimeout(start, 350);
+    window.addEventListener('pointermove', moveW, { passive: false }); window.addEventListener('pointerup', done); window.addEventListener('pointercancel', done);
+  };
+
   // next free slot of `len` minutes on this day (after now when it's today)
   const nextFree = (lenMin: number) => {
     const busy: [number, number][] = [];
@@ -319,6 +425,7 @@ export function TimelineView() {
 
   return (
     <div className="tl-page col gap-12">
+      {ghost && <div className="tl-ghost t-bm" style={{ left: ghost.x, top: ghost.y }}><Icon name="schedule" size={16} />{ghost.title}{dropAt != null && <span className="t-ls">{fmtClock(new Date(dropAt))}</span>}</div>}
       <div className="tl-toolbar">
         <div className="row gap-4">
           <IBtn icon="chevLeft" label="Previous day" onClick={() => goDay(-1)} />
@@ -330,10 +437,10 @@ export function TimelineView() {
         <div className="tl-sum t-bs c-muted">
           {mode !== 'actual' && <span data-tip="Planned task time"><i className="sw plan" />Planned {fmtMin(sum.plan / MIN)}</span>}
           {mode !== 'plan' && <span data-tip="Time on the timer"><i className="sw act" />Worked {fmtMin(sum.work / MIN)}</span>}
-          {sum.blocks > 0 && <span data-tip="Meetings, lunch and breaks"><i className="sw blk" />Meetings & breaks {fmtMin(sum.blocks / MIN)}</span>}
+          {sum.blocks > 0 && <span data-tip="Activities: meetings, lunch, breaks, travel"><i className="sw blk" />Activities {fmtMin(sum.blocks / MIN)}</span>}
         </div>
         <Seg value={mode} onChange={v => st.updateSettings({ timelineMode: v })} items={[{ value: 'plan', label: 'Plan' }, { value: 'actual', label: 'Actual' }, { value: 'both', label: 'Both' }]} />
-        <Btn kind="tonal" icon="add" onClick={e => newBlockAt(e.currentTarget as HTMLElement)}>Meeting or break</Btn>
+        <Btn kind="tonal" icon="add" onClick={e => newBlockAt(e.currentTarget as HTMLElement)}>Activity</Btn>
       </div>
 
       <div className="tl-layout">
@@ -343,6 +450,7 @@ export function TimelineView() {
             <span className="t-ts grow">To plan</span>
             {toPlan.length > 0 && <span className="t-bs c-muted">{toPlan.length}</span>}
           </div>
+          {phone && toPlan.length > 0 && !overPanel && <div className="t-bs c-muted" style={{ padding: '0 4px 4px' }}>Hold a task, then drag it onto a time, or tap the clock for the next free slot.</div>}
           {overPanel && <div className="tl-panel-hint t-bs">Drop to unplan</div>}
           {toPlan.length === 0 && !overPanel && (
             <div className="t-bs c-muted" style={{ padding: '4px 8px 8px' }}>
@@ -350,11 +458,10 @@ export function TimelineView() {
             </div>
           )}
           {toPlan.map(t => (
-            <div key={t.id} className="tl-chip" draggable
-              onDragStart={e => { e.dataTransfer.setData('text/ontrack-task', t.id); e.dataTransfer.effectAllowed = 'move'; }}
-              onDragEnd={() => setDropAt(null)} data-tip="Drag onto the timeline">
+            <div key={t.id} className="tl-chip" onPointerDown={e => planDown(e, t)} onContextMenu={e => e.preventDefault()}
+              data-tip={phone ? undefined : 'Drag onto the timeline'}>
               <Icon name="drag" size={18} className="c-muted" />
-              <button className="col grow" style={{ minWidth: 0, textAlign: 'left' }} onClick={() => ui.openTask(t.id)}>
+              <button className="col grow tl-chip-main" style={{ minWidth: 0, textAlign: 'left' }} onClick={() => ui.openTask(t.id)}>
                 <span className="t-bm ellipsis">{t.title || 'Untitled task'}</span>
                 <span className="t-bs c-muted">{t.estimateMin ? fmtMin(totalEstimateMin(t)) : 'No estimate'}{t.runStartedAt ? ' · running' : ''}</span>
               </button>
@@ -398,7 +505,7 @@ export function TimelineView() {
                   <div className="tl-row tl-none">
                     <div className="tl-label"><span className="t-bs c-muted">{mode === 'actual' ? 'No time yet' : 'Nothing planned'}</span></div>
                     <div className="tl-lane" style={{ width: laneW }}>
-                      <span className="tl-empty t-bm c-muted">{mode === 'actual' ? 'No timer time on this day yet.' : phone ? 'Drag a task here from “To plan”, or add a meeting or break.' : 'Drag a task from “To plan” onto a time, or add a meeting or break.'}</span>
+                      <span className="tl-empty t-bm c-muted">{mode === 'actual' ? 'No timer time on this day yet.' : phone ? 'Drag a task here from “To plan”, or add an activity (lunch, a meeting, travel).' : 'Drag a task from “To plan” onto a time, or add an activity (lunch, a meeting, travel).'}</span>
                     </div>
                   </div>
                 )}
@@ -413,9 +520,9 @@ export function TimelineView() {
                       onMove={move} onUp={(e, el) => end(e, () => setEditor({ anchor: el, block: r.b, start: r.s, end: r.e }))}
                       onOpen={el => setEditor({ anchor: el, block: r.b, start: r.s, end: r.e })} />)}
 
-                {/* click anywhere on this lane to add a meeting or break at that time */}
+                {/* click anywhere on this lane to add an activity at that time */}
                 <div className="tl-row add" style={{ height: 40 }}>
-                  <div className="tl-label"><Icon name="add" size={18} /><span className="t-bs">Add a meeting or break</span></div>
+                  <div className="tl-label"><Icon name="add" size={18} /><span className="t-bs">Add an activity</span></div>
                   <div className="tl-lane" style={{ width: laneW }} onClick={e => newBlockAt({ x: e.clientX, y: e.clientY }, timeAtX(e.clientX) ?? undefined)} data-tip="Click to add at this time" />
                 </div>
               </div>
@@ -540,13 +647,14 @@ function BlockLane({ r, rowH, X, live, onDown, onMove, onUp, onOpen }: {
   );
 }
 
-// ---------- add / edit a meeting or break ----------
+// ---------- add / edit an activity (lunch, a meeting, a break, travel…) ----------
 function BlockEditor({ day, anchor, block, start, end, onClose }: {
   day: string; anchor: HTMLElement | { x: number; y: number }; block?: TimeBlock; start: number; end: number; onClose: () => void;
 }) {
   const st = useStore();
   const toast = useToast();
   const [title, setTitle] = useState(block?.title ?? '');
+  const [note, setNote] = useState(block?.note ?? '');
   const [kind, setKind] = useState<BlockKind>(block?.kind ?? 'meeting');
   const [s, setS] = useState(hhmm(new Date(start)));
   const [e, setE] = useState(hhmm(new Date(end)));
@@ -557,8 +665,17 @@ function BlockEditor({ day, anchor, block, start, end, onClose }: {
   const invalid = len < 5 || len > 16 * 60;
   const save = () => {
     if (invalid) return;
-    const patch = { title: title.trim(), kind, startAt: sd.toISOString(), endAt: ed.toISOString() };
+    const body = note.trim();
+    const patch = { title: title.trim(), kind, startAt: sd.toISOString(), endAt: ed.toISOString(), note: body };
     if (block) st.updateBlock(block.id, patch); else st.addBlock(patch);
+    // the note is also a journal entry at the activity's start, tagged with its kind ("Lunch: had dal and rice")
+    const label = kindOf(kind).label;
+    const linked = block?.note ? st.entries.find(x => x.whenAt === block.startAt && x.body === block.note) : undefined;
+    if (linked) st.updateEntry(linked.id, body ? { body, whenAt: patch.startAt, tags: [...new Set([...linked.tags.filter(t => !KINDS.some(k => k.label === t)), label])] } : { body: linked.body });
+    else if (body) {
+      if (!st.settings.journalTags.includes(label)) st.updateSettings({ journalTags: [...st.settings.journalTags, label] });
+      st.addEntry({ body, whenAt: patch.startAt, tags: [label] });
+    }
     onClose();
   };
   const remove = () => {
@@ -578,7 +695,7 @@ function BlockEditor({ day, anchor, block, start, end, onClose }: {
   return (
     <Popover anchor={anchor} onClose={onClose} placement="below-start">
       <div className="menu" style={{ width: 340, padding: 16, gap: 12 }} onKeyDown={k => { if (k.key === 'Enter' && (k.target as HTMLElement).tagName === 'INPUT') save(); }}>
-        <span className="t-ts">{block ? 'Edit' : 'Add a meeting or break'}</span>
+        <span className="t-ts">{block ? 'Edit activity' : 'Add an activity'}</span>
         <div className="row gap-8" style={{ flexWrap: 'wrap' }}>
           {KINDS.map(k => <Chip key={k.kind} icon={k.icon} sel={kind === k.kind} onClick={() => setKind(k.kind)}>{k.label}</Chip>)}
         </div>
@@ -589,6 +706,8 @@ function BlockEditor({ day, anchor, block, start, end, onClose }: {
           <TimeInput value={e} onChange={setE} label="End" />
         </div>
         <span className={cx('t-bs', invalid ? 'c-error' : 'c-muted')}>{invalid ? 'Make it between 5 minutes and 16 hours.' : `${fmtMin(len)}${isoDate(ed) !== base ? ' · ends the next day' : ''}`}</span>
+        <Field label="Journal" value={note} onChange={setNote} multi rows={2} placeholder={kind === 'lunch' ? 'What did you eat?' : kind === 'meeting' ? 'What was decided?' : 'Anything worth remembering?'} bg="var(--surface-container)" />
+        <span className="t-bs c-muted" style={{ marginTop: -6 }}>{note.trim() ? `Saved to your journal too, tagged “${kindOf(kind).label}”.` : 'Optional. It goes to your journal too.'}</span>
         <div className="dialog-actions" style={{ flexWrap: 'wrap', gap: 4 }}>
           {block && <IBtn icon="trash" label="Delete" onClick={remove} />}
           {block && <Btn kind="text" onClick={toTask}>Make it a task</Btn>}

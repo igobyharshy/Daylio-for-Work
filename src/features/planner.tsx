@@ -13,6 +13,7 @@ import { Glyph } from '../ui/Glyph';
 import { Icon } from '../ui/Icon';
 import { useIsMobile } from '../lib/native';
 import { useDragSort } from './dnd';
+import { noTextPick, pickClick, useSelection } from './selection';
 import { useTaskActions } from './tasks';
 
 export type Scale = 'week' | 'month' | 'quarter' | 'year';
@@ -145,7 +146,7 @@ function TaskPlanner({ scale, range, focus, trayOpen, setTrayOpen, onZoom }: {
   const phone = useIsMobile();
   const arch = useMemo(() => archivedIds(st.projects), [st.projects]);
   const drop = useDropPlan();
-  const drag = useDragSort((id, group) => drop(id, group));
+  const drag = useDragSort((_id, group, _b, ids) => ids.forEach(x => drop(x, group)));
   const live = st.tasks.filter(t => isLive(t, arch) && (!focus || t.projectId === focus));
   const planned = live.filter(t => overlaps(t, range[0], range[1]));
   const unplanned = live.filter(t => !isDone(t) && !t.myDayDate);
@@ -241,20 +242,23 @@ function TaskChip({ t, drag, tray, compact, day }: { t: Task; drag: Drag; tray?:
     {tray && t.dueDate ? ` · due ${cap(fmt(t.dueDate, { day: 'numeric', month: 'short' }))}` : ''}
     {late && <span className="c-error"> · not done yet</span>}
   </>;
+  const picked = useSelection().ids.includes(t.id);
   const common = {
     ...drag(t.id),
-    onClick: () => ui.openTask(t.id),
+    'data-sel-id': t.id, 'data-sel-kind': 'task',
+    onMouseDown: noTextPick,
+    onClick: (e: React.MouseEvent) => { if (!pickClick(e, t.id, 'task')) ui.openTask(t.id); },
     onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); ma.open(e as any); },
   };
   return (
     <>
       {compact ? (
-        <div className={cx('pl-chip compact state', done && 'done', late && 'late', cont && 'span-' + cont)} {...common}>
+        <div className={cx('pl-chip compact state', done && 'done', late && 'late', cont && 'span-' + cont, picked && 'sel-multi')} {...common}>
           <span className={cx('ellipsis pl-title', done && 'c-muted')}>{t.title || 'Untitled task'}</span>
         </div>
       ) : phone ? (
         // phones: exactly a My Day row (check, title, one quiet line), with the planner's menu
-        <div className={cx('task-row phone pl-item', done && 'done', cont && 'span-' + cont)} {...common}>
+        <div className={cx('task-row phone pl-item', done && 'done', cont && 'span-' + cont, picked && 'sel-multi')} {...common}>
           {check(false)}
           <div className="text">
             <span className="title clamp2">{t.title || 'Untitled task'}</span>
@@ -264,7 +268,7 @@ function TaskChip({ t, drag, tray, compact, day }: { t: Task; drag: Drag; tray?:
         </div>
       ) : (
         // computers: a board card, like My Day's board (the day columns are too narrow for a check)
-        <div className={cx('kcard pl-item', done && 'done', cont && 'span-' + cont)} {...common}>
+        <div className={cx('kcard pl-item', done && 'done', cont && 'span-' + cont, picked && 'sel-multi')} {...common}>
           <div className="row gap-4" style={{ alignItems: 'flex-start' }}>
             {tray && check(true)}
             <span className={cx('t-bl grow pl-title clamp3', done && 'c-muted')} style={{ paddingTop: tray ? 4 : 0 }}>{t.title || 'Untitled task'}</span>
@@ -623,7 +627,7 @@ export function ProjectCalendar({ projectId, tasks }: { projectId: string; tasks
   const [anchor, setAnchor] = useState(todayISO());
   const range = rangeOf('month', anchor);
   const drop = useDropPlan();
-  const drag = useDragSort((id, group) => drop(id, group));
+  const drag = useDragSort((_id, group, _b, ids) => ids.forEach(x => drop(x, group)));
   const today = todayISO();
   const isNow = today >= range[0] && today <= range[1];
   const planned = tasks.filter(t => overlaps(t, range[0], range[1]));

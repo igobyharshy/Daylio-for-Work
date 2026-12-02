@@ -38,7 +38,7 @@ for (const phone of [false, true]) {
 
   // turn on the alarm clock method, add a tracker from its settings
   await page.goto('http://localhost:4173/settings/experimental'); await page.waitForTimeout(500);
-  await page.locator('.ijs-hero [aria-label="Alarm clock method"]').click(); await page.waitForTimeout(300);
+  await page.locator('.ijs-hero [aria-label="Alarm Journaling"]').click(); await page.waitForTimeout(300);
   await page.goto('http://localhost:4173/alarm-clock'); await page.waitForTimeout(500);
   expect(await page.locator('.ijs-phone').count() === 1, k + ': phone status card');
   expect((await page.locator('.ijs-phone').innerText()).includes('phone'), k + ': phone status text');
@@ -54,7 +54,7 @@ for (const phone of [false, true]) {
   await page.locator('input[placeholder="e.g. How proud are you of this hour?"]').fill('How proud are you of this hour?');
   prev = await page.locator('.trk-prev-head').innerText();
   expect(prev.includes('How proud are you'), k + ': question in preview');
-  expect(await page.locator('[role=radio][aria-checked=true]:has-text("Alarm clock check-ins")').count() === 1, k + ': new tracker from here defaults to alarm check-ins');
+  expect(await page.locator('[role=radio][aria-checked=true]:has-text("Alarm Journaling check-ins")').count() === 1, k + ': new tracker from here defaults to alarm check-ins');
   await page.screenshot({ path: out + k + '-2-editor.png', fullPage: true });
   await page.locator('.dlg-low .btn:has-text("Add tracker")').click(); await page.waitForTimeout(400);
   expect(await page.locator('.ijs-trk:has-text("Pride meter")').count() === 1, k + ': tracker listed in the alarm settings');

@@ -74,7 +74,7 @@ public class IJAlarmService extends Service {
     private void startInForeground(long slot) {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26 && nm != null && nm.getNotificationChannel(CH_ALARM) == null) {
-            NotificationChannel ch = new NotificationChannel(CH_ALARM, "Interval journal alarm", NotificationManager.IMPORTANCE_HIGH);
+            NotificationChannel ch = new NotificationChannel(CH_ALARM, "Alarm Journaling alarm", NotificationManager.IMPORTANCE_HIGH);
             ch.setDescription("Rings at check-in times when the alarm style is on");
             ch.setSound(null, null); // the service plays the sound itself
             ch.setBypassDnd(true);

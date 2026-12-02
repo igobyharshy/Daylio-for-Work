@@ -3,11 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#fffbfe" />
     <script>
       // apply the saved theme before first paint (no flash)
-      try { var t = localStorage.getItem('ontrack-theme') || 'light'; var d = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = d ? 'dark' : 'light'; var a = localStorage.getItem('ontrack-accent'); if (a && a !== 'purple') document.documentElement.dataset.accent = a; } catch (e) {}
+      try { var t = localStorage.getItem('ontrack-theme') || 'light'; var d = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.dataset.theme = d ? 'dark' : 'light'; var a = localStorage.getItem('ontrack-accent'); if (a === 'amber') a = 'brown'; if (a && a !== 'purple') document.documentElement.dataset.accent = a; } catch (e) {}
     </script>
     <title>Ontrack</title>
   </head>

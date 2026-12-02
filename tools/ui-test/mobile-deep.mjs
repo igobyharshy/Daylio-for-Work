@@ -104,7 +104,7 @@ await step('timeline-scroll', async () => { await page.evaluate(() => { const s 
 await step('timeline-plan-next', async () => { await tap('.tl-chip [aria-label="Plan in the next free slot"]'); });
 await step('timeline-bar-drag', async () => { const [x, y] = await center('.tl-bar.plan'); await touch('touchStart', [[x, y]]); for (let i = 1; i <= 10; i++) { await touch('touchMove', [[x + i * 8, y]]); await page.waitForTimeout(30); } await touch('touchEnd', []); await page.waitForTimeout(400); });
 await step('timeline-bar-tap', async () => { await tap('.tl-bar.act'); }); await closeSheet(); await esc();
-await step('timeline-add-block', async () => { await tap('.tl-toolbar .btn:has-text("Meeting"), .tl-toolbar [aria-label*="eeting"]'); });
+await step('timeline-add-block', async () => { await tap('.tl-toolbar .btn:has-text("Activity")'); });
 await esc();
 await step('timeline-next-day', async () => { await tap('[aria-label="Next day"]'); });
 await step('timeline-actual', async () => { await tap('.tl-toolbar .seg button:has-text("Actual")'); });
@@ -133,7 +133,7 @@ await step('journal', async () => {});
 await step('journal-tall', async () => { await tall('journal-full', 1600); });
 await step('journal-new', async () => { await tap('.fab'); });
 await step('journal-new-tall', async () => { await tall('journal-new-full', 1400); });
-await step('journal-write', async () => { await tap('.sheet textarea'); await page.keyboard.type('Brief took longer because the client changed scope.'); await tap('.sheet .btn:has-text("Save")'); });
+await step('journal-write', async () => { await tap('.entry-sheet textarea'); await page.keyboard.type('Brief took longer because the client changed scope.'); await tap('.entry-sheet .btn:has-text("Save")'); });
 await closeSheet();
 await step('journal-day', async () => { await tap('.jcal-day:not(.out):not(.future)'); });
 await closeSheet();
@@ -141,7 +141,7 @@ await step('checkin-continue', async () => { await tap('.checkin-bar .btn, .cont
 await closeSheet();
 await step('journal-list', async () => { await tap('.page-head [aria-label="List"], .page-head .seg button:nth-child(2)'); });
 await step('journal-review', async () => { await go('/journal/review'); });
-await step('review-write', async () => { await tap('.content textarea'); await page.keyboard.type('Scope creep, will pad estimates.'); });
+await step('review-write', async () => { await tap('.rv-row'); await tap('.entry-sheet textarea'); await page.keyboard.type('Scope creep, will pad estimates.'); });
 
 // ---------- Insights / settings / search / notifications ----------
 await step('insights', async () => { await go('/insights'); });

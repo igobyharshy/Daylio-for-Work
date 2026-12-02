@@ -126,8 +126,8 @@ export interface Habit {
 /** one per habit per day: the level reached (0 = didn't do it) */
 export interface HabitLog { id: ID; habitId: ID; day: string; level: number; note: string; createdAt: string }
 
-export type BlockKind = 'meeting' | 'lunch' | 'break' | 'other';
-/** non-task time on the Timeline: meetings, lunch, breaks */
+export type BlockKind = 'meeting' | 'lunch' | 'break' | 'travel' | 'other';
+/** an activity: non-task time on the Timeline (meetings, lunch, breaks, travel…). Its note is also a journal entry. */
 export interface TimeBlock {
   id: ID;
   title: string;
@@ -173,6 +173,8 @@ export interface NotifPrefs {
 }
 
 export interface Settings {
+  /** task reflections: ask "what happened?" when a task runs over or finishes late (Settings → Journal). Default on. */
+  reflections?: boolean;
   workStart: string; // HH:MM
   workEnd: string;
   projectDefaultTags: string[];
@@ -225,7 +227,7 @@ export function rowFields(s: Pick<Settings, 'rowFields'>): RowFieldPref[] {
 
 /** The alarm clock method (once called the interval journal): every hour or at set times, write what you did and what's next. */
 export type ExtraMode = 'off' | 'ask' | 'must';
-export interface IJField { id: string; title: string; prompt: string; minWords: number; required: boolean }
+export interface IJField { id: string; title: string; prompt: string; minWords: number; required: boolean; /** journal tag for this question's answers (unset: the method's tag, "Interval") */ tag?: string }
 export interface IntervalJournal {
   on: boolean;
   /** minutes between check-ins; 0 = at the set times */
@@ -246,9 +248,12 @@ export interface IntervalJournal {
   fields: IJField[];
   checkin: ExtraMode;
   overRun: ExtraMode;
+  /** retired 2 Dec: became a question tagged Mistake (kept so old settings still load) */
   mistake: ExtraMode;
   /** habits (Ladders) not yet logged today */
   ladders: ExtraMode;
+  /** a row that opens today's timeline, to add activities (lunch, travel…) and fix times. 'must' isn't offered. */
+  timeline?: ExtraMode;
   /** journal tag the answers are saved with */
   tag: string;
   /** trackers asked at every check-in (ids) */
@@ -278,7 +283,7 @@ export const DEFAULT_IJ: IntervalJournal = {
     { id: 'did', title: 'What did you do this hour?', prompt: 'Be honest. Drifted? Say so.', minWords: 10, required: true },
     { id: 'next', title: 'What will you do next hour?', prompt: 'One clear thing.', minWords: 5, required: true },
   ],
-  checkin: 'ask', overRun: 'ask', mistake: 'ask', ladders: 'ask', tag: 'Interval', trackers: [], trackersRequired: false, computer: false,
+  checkin: 'ask', overRun: 'ask', mistake: 'off', ladders: 'ask', timeline: 'ask', tag: 'Interval', trackers: [], trackersRequired: false, computer: false,
 };
 export function ijConfig(s: Pick<Settings, 'experimental'>): IntervalJournal {
   const v = s.experimental?.intervalJournal ?? {};

@@ -318,16 +318,30 @@ a { color: var(--primary); text-decoration: none; }
 .hbar-track > i { display: block; height: 100%; border-radius: 4px; background: var(--warning); }
 
 /* Sign in */
-.signin { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 24px; overflow: auto; }
-.signin-wrap { display: flex; align-items: center; gap: 64px; max-width: 960px; width: 100%; justify-content: center; }
-.signin-side { flex: 1; max-width: 400px; display: flex; flex-direction: column; gap: 28px; }
-.signin-claim { font: 400 36px/44px var(--font); margin: 0; letter-spacing: -0.3px; }
-.signin-pt { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--primary-container); color: var(--on-primary-container); flex: none; }
-.signin-brand-sm { display: none; }
-.signin-card { width: 400px; max-width: 100%; background: var(--surface-lowest); border-radius: 24px; box-shadow: var(--elev-1); padding: 32px; display: flex; flex-direction: column; gap: 20px; --label-bg: var(--surface-lowest); }
-.signin-switch { text-align: center; color: var(--on-surface-variant); padding-top: 4px; border-top: 1px solid var(--outline-variant); padding-top: 16px; }
+/* Sign in / create account: one calm, centred column on every screen */
+.signin { --signin-card: var(--surface-lowest); min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 48px 24px; overflow: auto;
+  background: radial-gradient(1200px 520px at 50% -160px, color-mix(in srgb, var(--primary) 14%, transparent), transparent 70%), var(--surface); }
+.signin-col { width: 100%; max-width: 420px; display: flex; flex-direction: column; align-items: stretch; gap: 20px; margin: auto 0; }
+.signin-head { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.signin-logo { width: 56px; height: 56px; border-radius: 16px; box-shadow: var(--elev-1); }
+.signin-name { letter-spacing: 0.2px; }
+.signin-card { background: var(--signin-card); border-radius: 28px; box-shadow: var(--elev-1); padding: 32px; display: flex; flex-direction: column; gap: 20px; --label-bg: var(--signin-card); }
+.signin-titles { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.signin-titles h1, .signin-titles p { margin: 0; }
+.signin-fields { display: flex; flex-direction: column; gap: 16px; }
+.signin-forgot { align-self: flex-end; margin-top: -8px; }
+.signin-go { width: 100%; }
+.signin-note { display: flex; align-items: center; gap: 8px; background: var(--secondary-container); color: var(--on-secondary-container); border-radius: 12px; padding: 10px 14px; }
+.signin-err { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--error-container); color: var(--on-error-container); }
+.signin-switch { text-align: center; color: var(--on-surface-variant); }
 .signin-mail { display: grid; place-items: center; height: 96px; border-radius: 20px; background: var(--primary-container); color: var(--on-primary-container); }
-@media (max-width: 860px) { .signin-side { display: none; } .signin-brand-sm { display: flex; } }
+.signin-apps { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 20px; margin-top: 4px; border-top: 1px solid var(--outline-variant); text-align: center; }
+.signin-apps-t { text-transform: uppercase; letter-spacing: 0.8px; font-size: 11px; }
+.signin-apps-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+.signin-app { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--outline-variant); background: color-mix(in srgb, var(--signin-card) 70%, transparent); color: var(--on-surface); text-decoration: none; text-align: left; }
+.signin-app > .col { flex: 1; min-width: 0; }
+.signin-app > .icon:first-child { color: var(--primary); }
+[data-theme='dark'] .signin { --signin-card: var(--surface-low); }
 
 /* Mini timer (pop-out window) */
 /* mini (pop-out) timer: plain surface, dark track, primary ring; scales uniformly with the window */
@@ -1161,7 +1175,7 @@ body.ij-open { overflow: hidden; }
 /* ---------- Trackers: compact duration, type picker, preview ---------- */
 .dur { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; width: fit-content; max-width: 100%; }
 .dur-field { display: inline-flex; align-items: center; height: 40px; padding: 0 10px; border-radius: 10px; background: var(--surface-high); }
-.dur-field.empty { opacity: .75; }
+.dur-field.is-empty { opacity: .75; }
 .dur-field input { width: 2.3ch; border: 0; outline: 0; background: transparent; padding: 0; font: 500 18px/24px var(--font); text-align: right; color: var(--on-surface); }
 .dur-field input::placeholder { color: var(--on-surface-variant); opacity: .6; }
 .dur-field span { font: 400 14px/20px var(--font); color: var(--on-surface-variant); margin: 0 8px 0 2px; }
@@ -1184,3 +1198,67 @@ body.ij-open { overflow: hidden; }
 .ijs-trk { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 4px 4px 4px 14px; border-radius: 12px; border: 1px solid var(--outline-variant); }
 .ijs-trk > button { padding: 6px 0; border-radius: 8px; }
 .ij-trk { gap: 12px; }
+.ijs-tag { max-width: 180px; height: 32px; }
+
+/* Habit Ladders: the day you're logging (step back to yesterday without opening each ladder) */
+.lad-daynav { display: inline-flex; align-items: center; gap: 2px; }
+.lad-daynav-t { min-width: 96px; height: 32px; padding: 0 12px; border-radius: 16px; border: 0; background: transparent; color: var(--on-surface); cursor: pointer; }
+.lad-daynav-t.past { background: var(--tertiary-container); color: var(--on-tertiary-container); }
+.lad-daynav-t:disabled { cursor: default; }
+/* levels you can read before you tap (Alarm Journaling) */
+.lad-levels { display: flex; flex-direction: column; gap: 6px; }
+.lad-lv { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px 8px 8px; border-radius: 12px; border: 1px solid var(--outline-variant); background: transparent; color: var(--on-surface); text-align: left; cursor: pointer; }
+.lad-lv.sel { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 8%, transparent); }
+.lad-lv-n { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-container); color: var(--on-surface-variant); font: 600 14px/20px var(--font); }
+.lad-lv-t { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+
+/* Alarm Journaling → Today's timeline: wide, and under sheets/menus so the drawer and activity editor open on top */
+.ij.ij-tl { z-index: 39; padding-left: 16px; padding-right: 16px; }
+.ij-tl-in { width: 100%; max-width: 1400px; display: flex; flex-direction: column; gap: 12px; padding-bottom: 24px; min-width: 0; }
+
+/* journal entry sheet (new + edit): a dialog on a computer, almost full height from the bottom on a phone */
+.dialog.entry-sheet { padding: 0; gap: 0; overflow: hidden; display: flex; flex-direction: column; }
+.entry-sheet-head { padding: 16px 16px 8px 24px; flex: none; }
+.entry-sheet-head .sheet-grab { display: none; }
+.entry-sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 24px 16px; }
+.entry-sheet-foot { flex: none; padding: 12px 24px 20px; border-top: 1px solid var(--outline-variant); }
+
+/* SwipeRow: the action shows underneath as the row slides */
+.swipe { position: relative; border-radius: var(--card-r); overflow: hidden; touch-action: pan-y; }
+.swipe-fg { position: relative; z-index: 1; touch-action: pan-y; }
+.swipe-bg { position: absolute; inset: 0; display: none; align-items: center; gap: 8px; padding: 0 20px; font: 600 14px/20px var(--font); }
+.swipe-bg.r { justify-content: flex-start; }
+.swipe-bg.l { justify-content: flex-end; }
+.swipe.on-r .swipe-bg.r, .swipe.on-l .swipe-bg.l { display: flex; }
+.swipe-bg.tone-neutral { background: var(--surface-high); color: var(--on-surface); }
+.swipe-bg.tone-tertiary { background: var(--tertiary-container); color: var(--on-tertiary-container); }
+.swipe-bg.tone-primary { background: var(--primary-container); color: var(--on-primary-container); }
+.swipe-bg.tone-error { background: var(--error-container); color: var(--on-error-container); }
+.swipe.armed .swipe-bg.tone-neutral { background: var(--inverse-surface); color: var(--inverse-on-surface); }
+.swipe.armed .swipe-bg.tone-tertiary { background: var(--tertiary); color: var(--on-tertiary); }
+.swipe.armed .swipe-bg.tone-primary { background: var(--primary); color: var(--on-primary); }
+.swipe.armed .swipe-bg.tone-error { background: var(--error); color: var(--on-error); }
+
+/* Needs reflection: one list, tap to write in a sheet, slide to skip or snooze */
+.rv-hint { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rv-dot { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .6; margin: 0 4px; }
+.rv-list { display: flex; flex-direction: column; gap: 8px; max-width: 760px; width: 100%; }
+.rv-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 14px 10px 12px; border: 0; border-radius: var(--card-r); background: var(--surface-low); color: var(--on-surface); text-align: left; cursor: pointer; user-select: none; -webkit-user-select: none; }
+.rv-ic { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--tertiary-container); color: var(--on-tertiary-container); }
+.rv-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.notif-swipe { border-radius: 0; flex: none; }
+.notif-swipe .swipe-fg { background: var(--surface-container); }
+.notif-swipe .menu-item { width: 100%; }
+
+/* picked with Ctrl/Shift-click (several tasks or steps) */
+.sel-multi { box-shadow: inset 0 0 0 2px var(--primary) !important; background: color-mix(in srgb, var(--primary) 12%, var(--surface-low)) !important; }
+.kcard.sel-multi, .pl-chip.sel-multi { background: color-mix(in srgb, var(--primary) 12%, var(--surface-lowest)) !important; }
+.drag-ghost.many::after { content: attr(data-count); position: absolute; top: -10px; right: -10px; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px; background: var(--primary); color: var(--on-primary); font: 600 12px/24px var(--font); text-align: center; box-shadow: var(--elev-2); }
+.sel-bar { position: fixed; left: 50%; bottom: 88px; transform: translateX(-50%); z-index: 45; display: flex; align-items: center; gap: 2px; padding: 6px 6px 6px 16px; border-radius: 28px; background: var(--surface-highest); box-shadow: var(--elev-3); animation: rise 180ms var(--ease-emph); max-width: calc(100vw - 32px); overflow-x: auto; }
+.sel-n { padding-right: 8px; margin-right: 4px; border-right: 1px solid var(--outline-variant); white-space: nowrap; }
+
+/* timeline: the task you're dragging from "To plan", and bars held on a touch screen */
+.tl-ghost { position: fixed; z-index: 100; transform: translate(-24px, -120%); display: flex; align-items: center; gap: 8px; max-width: 260px; padding: 8px 12px; border-radius: 12px; background: var(--primary-container); color: var(--on-primary-container); box-shadow: var(--elev-3); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-ghost .t-ls { flex: none; padding: 2px 8px; border-radius: 8px; background: var(--primary); color: var(--on-primary); }
+.tl-chip { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+body.tl-holding .tl-bar { cursor: grabbing; }

@@ -15,7 +15,7 @@ import { fmtHHMM } from '../lib/time';
 import { TrackersSettings } from './trackers';
 import { ExperimentalSettings } from './interval';
 
-const TABS = [['work-day', 'Work day'], ['default-tags', 'Default tags'], ['trackers', 'Trackers'], ['statuses', 'Statuses'], ['notifications', 'Notifications'], ['account', 'Account'], ['experimental', 'Experimental'], ['appearance', 'Appearance']] as const;
+const TABS = [['work-day', 'Work day'], ['default-tags', 'Default tags'], ['trackers', 'Journal'], ['statuses', 'Statuses'], ['notifications', 'Notifications'], ['account', 'Account'], ['experimental', 'Experimental'], ['appearance', 'Appearance']] as const;
 const CORE = ['Not started', 'In progress', 'Done'];
 
 export function SettingsPage() {
@@ -36,7 +36,7 @@ export function SettingsPage() {
       {tab === 'appearance' && <Appearance />}
       {tab === 'work-day' && <WorkDay />}
       {tab === 'default-tags' && <DefaultTags />}
-      {tab === 'trackers' && <TrackersSettings />}
+      {tab === 'trackers' && <div className="col gap-16"><ReflectionsCard /><TrackersSettings /></div>}
       {tab === 'statuses' && <Statuses />}
       {tab === 'notifications' && <Notifications />}
       {tab === 'account' && <Account />}
@@ -383,5 +383,17 @@ export function PasswordDialog({ onClose, title }: { onClose: () => void; title?
       {err && <span className="t-bs c-error">{err}</span>}
       <div className="dialog-actions"><span className="spacer" /><Btn kind="text" onClick={onClose}>Cancel</Btn><Btn disabled={busy || !a || !b} onClick={save}>Change password</Btn></div>
     </Dialog>
+  );
+}
+
+/** Task reflections are optional: off means no "What happened?" prompts, no Needs reflection list, no reminders */
+function ReflectionsCard() {
+  const st = useStore();
+  const on = st.settings.reflections !== false;
+  return (
+    <Card title="Task reflections" sub="When a task runs over its estimate or finishes late, ask what happened. They wait in Journal → Needs reflection."
+      right={<Switch on={on} onChange={v => st.updateSettings({ reflections: v })} label="Task reflections" />}>
+      {!on && <span className="t-bs c-muted">Off: tasks never wait for a reflection and you won’t get reflection reminders. You can still write about any task from its page.</span>}
+    </Card>
   );
 }

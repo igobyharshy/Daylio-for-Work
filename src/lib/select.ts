@@ -16,11 +16,25 @@ export const realTasks = (tasks: Task[]) => (hideSample(tasks) ? tasks.filter(t 
 
 export const inMyDay = (t: Task, today = todayISO()) => !!t.myDayDate && t.myDayDate <= today;
 
+/** Tasks ticked today whose finish time is an earlier day (it comes from the time log): they stay in
+ *  today's Done group on this device instead of vanishing the moment you tick them. */
+const TICK_KEY = 'ot-ticked';
+export function markTicked(id: string) {
+  try {
+    const today = todayISO(), m = JSON.parse(localStorage.getItem(TICK_KEY) || '{}') as Record<string, string>;
+    for (const k of Object.keys(m)) if (m[k] !== today) delete m[k];
+    m[id] = today; localStorage.setItem(TICK_KEY, JSON.stringify(m));
+  } catch { /* ignore */ }
+}
+function tickedToday(id: string, today: string) {
+  try { return (JSON.parse(localStorage.getItem(TICK_KEY) || '{}') as Record<string, string>)[id] === today; } catch { return false; }
+}
+
 /** Tasks that appear in My Day today. A running task is always in My Day. */
 export function myDayTasks(tasks: Task[], projects: Project[] = [], today = todayISO()) {
   const arch = archivedIds(projects);
   return tasks.filter(t => (t.runStartedAt && !t.finishedAt) || (isLive(t, arch) &&
-    inMyDay(t, today) && (!t.finishedAt || isoDate(new Date(t.finishedAt)) === today)));
+    inMyDay(t, today) && (!t.finishedAt || isoDate(new Date(t.finishedAt)) === today || tickedToday(t.id, today))));
 }
 
 /**

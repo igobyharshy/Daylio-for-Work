@@ -7,7 +7,7 @@ import { useStore } from '../lib/store';
 import { useUI } from '../app/ui';
 import { useIsMobile } from '../lib/native';
 import type { Habit, HabitLevel, HabitLog } from '../lib/types';
-import { bestStreak, isFor, isSimple, levelName, logMap, plus, skipLabel, stats, streak, TEMPLATES, top, weekCount, weekStart, weekly } from '../lib/habits';
+import { bestStreak, isFor, isSimple, levelName, levelText, logMap, plus, skipLabel, stats, streak, TEMPLATES, top, weekCount, weekStart, weekly } from '../lib/habits';
 import { atTime, isoDate, fmtDayShort, parseDate, relDay, todayISO, uid, weekdayOf, WEEKDAY_SHORT } from '../lib/time';
 import { Btn, Confirm, Dialog, Field, IBtn, MenuList, Popover, Seg, cx, useAnchor } from '../ui/kit';
 import { Glyph } from '../ui/Glyph';
@@ -38,12 +38,22 @@ export function LaddersPage() {
   const phone = useIsMobile();
   const [edit, setEdit] = useState<Habit | 'new' | null>(null);
   const [showArchived, setShowArchived] = useState(false);
-  const today = todayISO();
+  const realToday = todayISO();
+  // forgot to log yesterday? step back a day or two right here instead of opening each ladder
+  const [day, setDay] = useState(realToday);
+  const today = day;
   const live = st.habits.filter(h => !h.archived).sort((a, b) => a.sort - b.sort);
   const archived = st.habits.filter(h => h.archived);
   const due = live.filter(h => isFor(h, today));
   const rest = live.filter(h => !isFor(h, today));
   const logged = due.filter(h => st.habitLogs.some(l => l.habitId === h.id && l.day === today)).length;
+  const dayNav = live.length > 0 && (
+    <div className="lad-daynav" role="group" aria-label="Day to log">
+      <IBtn icon="chevLeft" label="Day before" onClick={() => setDay(plus(day, -1))} />
+      <button className={cx('lad-daynav-t state t-ls', day !== realToday && 'past')} onClick={() => setDay(realToday)} disabled={day === realToday} aria-label={day === realToday ? 'Today' : `${dayWord(day)}: back to today`}>{dayWord(day)}</button>
+      <IBtn icon="chevRight" label="Next day" disabled={day >= realToday} onClick={() => setDay(plus(day, 1))} />
+    </div>
+  );
   // drag a ladder to put it where you want it (no handle: just drag the card)
   const drag = useDragSort((id, group, before) => {
     const grp = (group === 'lad-rest' ? rest : due).filter(x => x.id !== id);
@@ -56,20 +66,22 @@ export function LaddersPage() {
   return (
     <>
       <div className="page-head">
-        <div className="title"><span className="t-hl">Ladders</span><span className="t-bm c-muted">{live.length ? `${logged} of ${due.length} logged today` : 'Habits with levels'}</span></div>
+        <div className="title"><span className="t-hl">Habit Ladders</span><span className="t-bm c-muted">{live.length ? `${logged} of ${due.length} logged ${day === realToday ? 'today' : dayWord(day) === 'Yesterday' ? 'yesterday' : `on ${dayWord(day)}`}` : 'Habits with levels'}</span></div>
         <div className="actions">
+          {!phone && dayNav}
           {!phone && live.length > 0 && <Btn icon="add" onClick={() => setEdit('new')}>New ladder</Btn>}
         </div>
       </div>
+      {phone && dayNav}
       {!live.length ? <LaddersEmpty onNew={() => setEdit('new')} /> : (
         <div className="lad-list">
           {due.length > 0 && <section className="col gap-8">
-            <span className="section-label">Today</span>
-            <div className="lad-grid" data-drop-group="lad-due" data-drop-grid>{due.map(h => <LadderCard key={h.id} h={h} dragProps={drag(h.id)} />)}</div>
+            <span className="section-label">{day === realToday ? 'Today' : dayWord(day)}</span>
+            <div className="lad-grid" data-drop-group="lad-due" data-drop-grid>{due.map(h => <LadderCard key={h.id} h={h} day={day} dragProps={drag(h.id)} />)}</div>
           </section>}
           {rest.length > 0 && <section className="col gap-8">
-            <span className="section-label">Not today</span>
-            <div className="lad-grid" data-drop-group="lad-rest" data-drop-grid>{rest.map(h => <LadderCard key={h.id} h={h} rest dragProps={drag(h.id)} />)}</div>
+            <span className="section-label">{day === realToday ? 'Not today' : `Not on ${dayWord(day)}`}</span>
+            <div className="lad-grid" data-drop-group="lad-rest" data-drop-grid>{rest.map(h => <LadderCard key={h.id} h={h} day={day} rest dragProps={drag(h.id)} />)}</div>
           </section>}
           {archived.length > 0 && <section className="col gap-8">
             <button className="lad-arch-toggle state t-ls" onClick={() => setShowArchived(!showArchived)} aria-expanded={showArchived}>
@@ -107,18 +119,18 @@ function LaddersEmpty({ onNew }: { onNew: () => void }) {
 }
 
 /** a habit on the list: tap a rung to log today, tap the name for the details */
-function LadderCard({ h, rest, dragProps }: { h: Habit; rest?: boolean; dragProps?: Record<string, unknown> }) {
+function LadderCard({ h, rest, dragProps, day }: { h: Habit; rest?: boolean; dragProps?: Record<string, unknown>; day?: string }) {
   const st = useStore();
   const nav = useNavigate();
-  const today = todayISO();
+  const today = day ?? todayISO();
   const m = useMemo(() => logMap(st.habitLogs, h.id), [st.habitLogs, h.id]);
   const log = m.get(today);
-  const s = streak(h, m, today);
+  const s = streak(h, m, todayISO());
   const n = top(h);
   const set = (k: number | null) => st.logHabit(h.id, today, k);
   const simple = isSimple(h);
   const wk = weekly(h) ? weekCount(m, weekStart(today)) : 0;
-  const status = !log ? (rest ? daysText(h.days) : weekly(h) ? `${wk} of ${h.weeklyTarget} this week` : 'Not logged yet') : log.level <= 0 ? skipLabel(h) : simple ? (weekly(h) ? `Done · ${wk} of ${h.weeklyTarget} this week` : 'Done') : `${levelName(h, log.level)}${h.levels[log.level - 1]?.detail ? ` · ${h.levels[log.level - 1].detail}` : ''}${weekly(h) ? ` · ${wk} of ${h.weeklyTarget} this week` : ''}`;
+  const status = !log ? (rest ? daysText(h.days) : weekly(h) ? `${wk} of ${h.weeklyTarget} this week` : 'Not logged yet') : log.level <= 0 ? skipLabel(h) : simple ? (weekly(h) ? `Done · ${wk} of ${h.weeklyTarget} this week` : 'Done') : `${levelText(h, log.level)}${weekly(h) ? ` · ${wk} of ${h.weeklyTarget} this week` : ''}`;
   return (
     <div className={cx('lad-card', rest && 'rest', log && log.level > 0 && log.level >= n && 'top')} {...dragProps}>
       <button className="lad-card-head state" data-drag-ok onClick={() => nav(`/ladders/${h.id}`)} aria-label={`${h.name}: open details`}>
@@ -156,6 +168,28 @@ export function Streak({ n, big, weeks }: { n: number; big?: boolean; weeks?: bo
     <span className={cx('lad-streak tnum', n > 0 && 'on', big && 'big')} data-tip={`${n}-${u} streak`} aria-label={`${n}-${u} streak`}>
       <Icon name={n > 0 ? 'flameFill' : 'flame'} size={big ? 22 : 18} />{n}
     </span>
+  );
+}
+
+/** the levels as a list you can read before you tap ("1,000 rope skips"), top level first. Used where you log
+ *  in a hurry (Alarm Journaling). */
+export function LevelList({ h, value, onPick }: { h: Habit; value?: number; onPick: (k: number) => void }) {
+  const n = top(h);
+  return (
+    <div className="lad-levels" role="radiogroup" aria-label={`${h.name}: level reached`}>
+      {Array.from({ length: n }, (_, i) => n - i).map(k => {
+        const lv = h.levels[k - 1], sel = value === k, named = !!lv?.name && lv.name !== `Level ${k}`;
+        return (
+          <button key={k} role="radio" aria-checked={sel} className={cx('lad-lv state', sel && 'sel')} onClick={() => onPick(k)}>
+            <span className="lad-lv-n tnum" style={(value ?? 0) >= k ? { background: rungColor(k, n), color: rungInk(k, n) } : undefined}>{sel ? <Icon name="check" size={16} /> : k}</span>
+            <span className="lad-lv-t">
+              <span className="t-bl">{lv?.detail || (named ? lv.name : `Level ${k}`)}</span>
+              {lv?.detail && named && <span className="t-bs c-muted">{lv.name}</span>}
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -240,7 +274,7 @@ export function LadderPage() {
 
   return (
     <>
-      <div className="breadcrumb"><button className="state" onClick={() => nav('/ladders')}>Ladders</button><Icon name="chevRight" /><span className="row gap-6"><Glyph v={h.emoji} />{h.name}</span></div>
+      <div className="breadcrumb"><button className="state" onClick={() => nav('/ladders')}>Habit Ladders</button><Icon name="chevRight" /><span className="row gap-6"><Glyph v={h.emoji} />{h.name}</span></div>
       <div className="page-head lad-head">
         <Glyph v={h.emoji} className="lad-head-emoji" />
         <div className="title"><span className="t-hl">{h.name}</span><span className="t-bm c-muted">{h.kind === 'break' ? 'Breaking a habit' : 'Building a habit'} · {whenText(h)} · {isSimple(h) ? 'on or off' : `${n} ${n === 1 ? 'level' : 'levels'}`}</span></div>

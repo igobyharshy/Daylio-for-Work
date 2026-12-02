@@ -14,6 +14,7 @@ import { SignIn } from './app/SignIn';
 import { MyDayPage } from './features/myday';
 import { PlannerPage } from './features/planner';
 import { AlarmClockPage, IntervalJournalHost } from './features/interval';
+import { SelectionBar } from './features/selectionbar';
 import { ijConfig } from './lib/types';
 import { ProjectPage, ProjectsPage, NewProjectDialog } from './features/projects';
 import { DayPanel, JournalPage, ReviewPage, WhatHappenedDialog } from './features/journal';
@@ -125,6 +126,7 @@ function Shell() {
       <Engine />
       {ui.searchOpen && <SearchOverlay onClose={() => ui.setSearchOpen(false)} />}
       <EstimateFirstHost />
+      <SelectionBar />
       {wh && <WhatHappenedDialog t={wh} onClose={() => ui.openWhatHappened(null)} />}
       {ui.newProject && <NewProjectDialog onClose={() => ui.setNewProject(false)} />}
       {st.loaded && <OnboardingGate />}

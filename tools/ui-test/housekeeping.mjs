@@ -17,7 +17,7 @@ for (const phone of [false, true]) {
   await page.click('button[type=submit]'); await page.waitForSelector('.content'); await page.waitForTimeout(700);
   await page.goto('http://localhost:4173/settings/experimental'); await page.waitForTimeout(400);
   expect(await page.locator('.ijs-sec').count() === 0, k + ': experimental tab has no alarm settings');
-  for (const lab of ['Alarm clock method', 'Ladders']) await page.locator(`[role=switch][aria-label="${lab}"]`).first().click();
+  for (const lab of ['Alarm Journaling', 'Habit Ladders']) await page.locator(`[role=switch][aria-label="${lab}"]`).first().click();
   await page.waitForTimeout(400);
   await page.screenshot({ path: out + k + '-1-exp.png' });
   await page.locator('.exp-open .btn:has-text("Open settings")').click(); await page.waitForTimeout(400);

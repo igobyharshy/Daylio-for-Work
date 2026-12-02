@@ -143,3 +143,9 @@ export const TEMPLATES: { name: string; emoji: string; kind: 'build' | 'break'; 
   { name: 'Brush every night', emoji: '🪥', kind: 'build', mode: 'simple', levels: [] },
   { name: 'Hair care', emoji: '💇', kind: 'build', mode: 'simple', weekly: 3, levels: [] },
 ];
+
+/** a level in words: its name and what it means ("Level 2 · 1,000 rope skips") */
+export function levelText(h: Habit, k: number) {
+  const d = h.levels[k - 1]?.detail?.trim();
+  return d && k > 0 ? `${levelName(h, k)} · ${d}` : levelName(h, k);
+}

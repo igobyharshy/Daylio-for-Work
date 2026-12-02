@@ -38,7 +38,7 @@ function DurationInput({ value: m, onChange, label }: { value: number | null; on
   return (
     <div className="dur" role="group" aria-label={label}>
       <IBtn sm icon="remove" kind="outlined" label="15 minutes less" disabled={!m} onClick={() => set((m ?? 0) - 15)} />
-      <span className={cx('dur-field', m == null && 'empty')}>
+      <span className={cx('dur-field', m == null && 'is-empty')}>
         <input inputMode="numeric" aria-label="Hours" placeholder="0" value={h} onFocus={sel} onChange={e => set(Math.min(24, digits(e.target.value)) * 60 + (m ?? 0) % 60)} />
         <span>h</span>
         <input inputMode="numeric" aria-label="Minutes" placeholder="00" value={mm} onFocus={sel} onChange={e => set(Math.floor((m ?? 0) / 60) * 60 + Math.min(59, digits(e.target.value)))} />
@@ -309,7 +309,7 @@ export function CheckinDialog({ onClose, day = todayISO() }: { onClose: () => vo
   );
 }
 
-export const askOnText = (t: Tracker) => t.askOn === 'checkin' ? 'the daily check-in' : t.askOn === 'every' ? 'every journal entry' : t.askOn === 'alarm' ? 'the alarm clock check-ins' : `entries tagged ${t.tags.join(', ')}`;
+export const askOnText = (t: Tracker) => t.askOn === 'checkin' ? 'the daily check-in' : t.askOn === 'every' ? 'every journal entry' : t.askOn === 'alarm' ? 'the Alarm Journaling check-ins' : `entries tagged ${t.tags.join(', ')}`;
 /** add or replace a tracker. "Alarm clock check-ins" trackers are also added to that method's list. */
 export function saveTracker(st: ReturnType<typeof useStore>, t: Tracker) {
   st.updateSettings(s => {
@@ -349,7 +349,7 @@ export function TrackersSettings() {
       <span style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', background: t.type === 'points' && t.higherIs === 'worse' ? 'var(--error-container)' : 'var(--secondary-container)', color: t.type === 'points' && t.higherIs === 'worse' ? 'var(--on-error-container)' : 'var(--on-secondary-container)' }}><Icon name={t.icon} /></span>
       <button className="col gap-2 grow" style={{ textAlign: 'left' }} onClick={() => setEdit(t)}><span className="t-tm">{t.name}</span><span className="t-bm c-muted">{describe(t)}</span></button>
       <span className="trk-prev"><TrackerPreview t={t} /></span>
-      {t.askOn !== 'checkin' && <span className="vpill"><Icon name={t.askOn === 'every' ? 'book' : t.askOn === 'alarm' ? 'alarmOn' : 'tag'} />{t.askOn === 'every' ? 'Every entry' : t.askOn === 'alarm' ? 'Alarm clock' : `Tagged ${t.tags.join(', ') || '—'}`}</span>}
+      {t.askOn !== 'checkin' && <span className="vpill"><Icon name={t.askOn === 'every' ? 'book' : t.askOn === 'alarm' ? 'alarmOn' : 'tag'} />{t.askOn === 'every' ? 'Every entry' : t.askOn === 'alarm' ? 'Alarm Journaling' : `Tagged ${t.tags.join(', ') || '—'}`}</span>}
       <IBtn sm icon="more" label={`${t.name} options`} onClick={e => setMenu({ t, el: e.currentTarget as HTMLElement })} />
     </div>
   );
@@ -555,7 +555,7 @@ export function EditTrackerDialog({ initial, onClose, onSave, onArchive }: { ini
       <div className="col" style={{ gap: 10 }}>
         <span className="t-ts c-muted">Ask on</span>
         {([['checkin', 'Daily check-in', 'Once a day, at the top of Journal'], ['every', 'Every entry', ''], ['tagged', 'Only entries tagged', ''],
-          ...(ijOn || t.askOn === 'alarm' ? [['alarm', 'Alarm clock check-ins', 'Every check-in of the alarm clock method, not on other entries']] as const : [])] as const).map(([v, l, sub]) => (
+          ...(ijOn || t.askOn === 'alarm' ? [['alarm', 'Alarm Journaling check-ins', 'Every Alarm Journaling check-in, not on other entries']] as const : [])] as const).map(([v, l, sub]) => (
           <div key={v} className="row gap-12" style={{ minHeight: v === 'tagged' ? 32 : undefined }}>
             <button className="row gap-12" onClick={() => up({ askOn: v })} role="radio" aria-checked={t.askOn === v} style={{ textAlign: 'left' }}>
               <Icon name={t.askOn === v ? 'radioOn' : 'circle'} size={20} style={{ color: t.askOn === v ? 'var(--primary)' : 'var(--on-surface-variant)' }} />

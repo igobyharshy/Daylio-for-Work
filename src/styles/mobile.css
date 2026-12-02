@@ -54,8 +54,12 @@ html.native input, html.native textarea, html.native [contenteditable] { -webkit
   html { -webkit-text-size-adjust: 100%; }
   body { overscroll-behavior: none; }
   .loading, .signin { height: 100dvh; }
-  .signin { padding: calc(var(--sat) + 24px) 16px calc(var(--sab) + 24px); }
-  .signin-card { padding: 24px 20px; border-radius: 28px; }
+  /* phones: no floating card, the form sits right on the page; the app downloads stack */
+  .signin { padding: calc(var(--sat) + 32px) 20px calc(var(--sab) + 24px); align-items: flex-start; }
+  .signin-col { gap: 24px; }
+  .signin, [data-theme='dark'] .signin { --signin-card: var(--surface); }
+  .signin-card { background: transparent; box-shadow: none; padding: 0; border-radius: 0; }
+  .signin-apps-row { grid-template-columns: 1fr; }
 
   /* shell: top app bar · page · mini player · navigation bar */
   .app.m-app { height: 100dvh; display: flex; flex-direction: column; padding-left: var(--sal); padding-right: var(--sar); }
@@ -520,4 +524,27 @@ body.is-dragging .board { scroll-snap-type: none; }
   :root { --card-py: 12px; --card-px: 16px; --card-r: 16px; }
   .page-head { min-height: 0; }
   .page-head .title { align-self: flex-start; }
+}
+
+/* no pinch-zoom on phones (the viewport tag says so too); pages still scroll both ways */
+@media (pointer: coarse) { html { touch-action: pan-x pan-y; } }
+
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .lad-daynav { align-self: center; }
+}
+
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .dialog.entry-sheet { height: calc(100dvh - var(--sat) - 24px); }
+  .entry-sheet-head { padding: 0 8px 4px 20px; }
+  .entry-sheet-head .sheet-grab { display: block; width: 32px; height: 4px; border-radius: 2px; background: var(--on-surface-variant); opacity: 0.4; margin: 12px auto 8px; }
+  .entry-sheet-body { padding: 4px 16px 16px; }
+  .entry-sheet-foot { padding: 10px 16px calc(12px + var(--sab)); }
+  .entry-sheet-foot .hide-phone { display: none; }
+}
+
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  /* bars let a swipe scroll the timeline; hold one to grab it */
+  .tl-bar, .tl-bar .h { touch-action: pan-x pan-y; -webkit-touch-callout: none; }
+  body.tl-holding .tl-bar, body.tl-holding .tl-scroll { touch-action: none; }
+  .tl-bar .h { width: 18px; }
 }

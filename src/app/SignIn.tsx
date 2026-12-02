@@ -1,15 +1,11 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabase';
-import { Icon, type IconName } from '../ui/Icon';
+import { Icon } from '../ui/Icon';
 import { Btn, Field, IBtn } from '../ui/kit';
+import { isNative } from '../lib/native';
 
 type Mode = 'in' | 'up' | 'forgot' | 'confirm' | 'reset-sent';
 
-const POINTS: [IconName, string, string][] = [
-  ['hourglass', 'Guess', 'Give each task an estimate.'],
-  ['timer', 'Time it', 'One countdown, on your phone or your PC.'],
-  ['insights', 'Learn', 'See where your time really goes.'],
-];
 
 /** Sign in, create an account, or reset a password. Email + password only. */
 export function SignIn({ signedOut }: { signedOut?: boolean }) {
@@ -65,7 +61,7 @@ export function SignIn({ signedOut }: { signedOut?: boolean }) {
   const canSubmit = mode === 'forgot' ? !!email.trim() : mode === 'up' ? !!(name.trim() && email.trim() && password) : !!(email.trim() && password);
   const title = { in: 'Welcome back', up: 'Create your account', forgot: 'Reset your password', confirm: 'Check your email', 'reset-sent': 'Check your email' }[mode];
   const sub = {
-    in: 'Promise a time. Keep it. Learn when you don’t.',
+    in: 'Get better at knowing how long work takes.',
     up: 'Free, and it takes a minute. Your tasks stay private to you.',
     forgot: 'We’ll email you a link to set a new one.',
     confirm: `We sent a link to ${email || 'your email'}. Open it on this device to finish signing up.`,
@@ -74,57 +70,71 @@ export function SignIn({ signedOut }: { signedOut?: boolean }) {
 
   return (
     <div className="signin">
-      <div className="signin-wrap">
-        <aside className="signin-side">
-          <div className="row gap-12"><span className="brand-logo" style={{ width: 48, height: 48, borderRadius: 14 }}><Icon name="timer" size={28} /></span><span className="t-tl">Ontrack</span></div>
-          <h1 className="signin-claim">Get better at knowing how long work takes.</h1>
-          <div className="col gap-16">
-            {POINTS.map(([ic, t, s]) => (
-              <div key={t} className="row gap-12" style={{ alignItems: 'flex-start' }}>
-                <span className="signin-pt"><Icon name={ic} /></span>
-                <span className="col"><span className="t-tm">{t}</span><span className="t-bm c-muted">{s}</span></span>
-              </div>
-            ))}
-          </div>
-        </aside>
+      <main className="signin-col">
+        <header className="signin-head">
+          <span className="brand-logo signin-logo"><Icon name="timer" size={30} /></span>
+          <span className="t-tl signin-name">Ontrack</span>
+        </header>
         <form className="signin-card" onSubmit={submit} noValidate>
-          <div className="row gap-12 signin-brand-sm"><span className="brand-logo" style={{ width: 40, height: 40, borderRadius: 12 }}><Icon name="timer" size={24} /></span><span className="t-tl">Ontrack</span></div>
-          <div className="col gap-8"><span className="t-hm">{title}</span><span className="t-bl c-muted">{sub}</span></div>
-          {signedOut && mode === 'in' && <div className="row gap-8 t-bm" style={{ background: 'var(--secondary-container)', color: 'var(--on-secondary-container)', borderRadius: 12, padding: '10px 14px' }}><Icon name="checkCircle" size={20} />You signed out. Your data stays saved.</div>}
+          <div className="signin-titles"><h1 className="t-hm">{title}</h1><p className="t-bm c-muted">{sub}</p></div>
+          {signedOut && mode === 'in' && <div className="signin-note t-bm"><Icon name="checkCircle" size={20} />You signed out. Your data stays saved.</div>}
 
           {(mode === 'confirm' || mode === 'reset-sent') ? (
             <>
               <div className="signin-mail"><Icon name="mail" size={40} /></div>
-              {mode === 'confirm' && <span className="t-bs c-muted">Nothing after a few minutes? Check spam, or send it again.</span>}
-              {err && <div className="row gap-8 t-bs c-error" role="alert"><Icon name="warn" size={18} />{err}</div>}
+              {mode === 'confirm' && <span className="t-bs c-muted" style={{ textAlign: 'center' }}>Nothing after a few minutes? Check spam, or send it again.</span>}
+              {err && <div className="signin-err t-bs" role="alert"><Icon name="warn" size={18} />{err}</div>}
               {mode === 'confirm' && <Btn kind="outlined" disabled={busy || resent} onClick={resend}>{resent ? 'Sent again' : busy ? 'Sending…' : 'Send the link again'}</Btn>}
               <Btn big kind="tonal" onClick={() => go('in')}>Back to sign in</Btn>
             </>
           ) : (
             <>
-              {mode === 'up' && <Field label="Your name" name="name" autoComplete="name" value={name} onChange={setName} placeholder="What should we call you?" autoFocus bg="var(--surface-lowest)" />}
-              <Field label="Email" type="email" name="email" autoComplete={mode === 'up' ? 'email' : 'username'} value={email} onChange={setEmail} placeholder="you@example.com" autoFocus={mode !== 'up'} bg="var(--surface-lowest)" error={!!err} />
-              {mode !== 'forgot' && (
-                <Field label="Password" type={show ? 'text' : 'password'} name="password" autoComplete={mode === 'up' ? 'new-password' : 'current-password'} value={password} onChange={setPassword} bg="var(--surface-lowest)" error={!!err}
-                  placeholder={mode === 'up' ? 'At least 8 characters' : undefined}
-                  trail={<IBtn sm icon={show ? 'eyeOff' : 'eye'} label={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)} />} />
-              )}
-              {mode === 'up' && password && <PasswordMeter pw={password} />}
-              {err && <div className="row gap-8 t-bs c-error" role="alert"><Icon name="warn" size={18} />{err}</div>}
-              <Btn type="submit" big disabled={busy || !canSubmit}>
+              <div className="signin-fields">
+                {mode === 'up' && <Field label="Your name" name="name" autoComplete="name" value={name} onChange={setName} placeholder="What should we call you?" autoFocus bg="var(--signin-card)" />}
+                <Field label="Email" type="email" name="email" autoComplete={mode === 'up' ? 'email' : 'username'} value={email} onChange={setEmail} placeholder="you@example.com" autoFocus={mode !== 'up'} bg="var(--signin-card)" error={!!err} />
+                {mode !== 'forgot' && (
+                  <Field label="Password" type={show ? 'text' : 'password'} name="password" autoComplete={mode === 'up' ? 'new-password' : 'current-password'} value={password} onChange={setPassword} bg="var(--signin-card)" error={!!err}
+                    placeholder={mode === 'up' ? 'At least 8 characters' : undefined}
+                    trail={<IBtn sm icon={show ? 'eyeOff' : 'eye'} label={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)} />} />
+                )}
+                {mode === 'in' && <button type="button" className="link-btn signin-forgot" onClick={() => go('forgot')}>Forgot password?</button>}
+                {mode === 'up' && password && <PasswordMeter pw={password} />}
+              </div>
+              {err && <div className="signin-err t-bs" role="alert"><Icon name="warn" size={18} />{err}</div>}
+              <Btn type="submit" big className="signin-go" disabled={busy || !canSubmit}>
                 {busy ? 'One moment…' : mode === 'in' ? 'Sign in' : mode === 'up' ? 'Create account' : 'Send reset link'}
               </Btn>
-              {mode === 'in' && <button type="button" className="link-btn" style={{ alignSelf: 'center' }} onClick={() => go('forgot')}>Forgot password?</button>}
               {mode === 'forgot' && <button type="button" className="link-btn" style={{ alignSelf: 'center' }} onClick={() => go('in')}>Back to sign in</button>}
             </>
           )}
-          <div className="signin-switch t-bm">
-            {mode === 'up' ? <>Already have an account? <button type="button" className="link-btn" onClick={() => go('in')}>Sign in</button></>
-              : <>New to Ontrack? <button type="button" className="link-btn" onClick={() => go('up')}>Create an account</button></>}
-          </div>
         </form>
-      </div>
+        <div className="signin-switch t-bm">
+          {mode === 'up' ? <>Already have an account? <button type="button" className="link-btn" onClick={() => go('in')}>Sign in</button></>
+            : <>New to Ontrack? <button type="button" className="link-btn" onClick={() => go('up')}>Create an account</button></>}
+        </div>
+        {!isNative && !/OntrackDesktop/.test(navigator.userAgent) && <GetTheApp />}
+      </main>
     </div>
+  );
+}
+
+/** the apps, always the newest build (GitHub "latest" for Android; the desktop release is replaced in place) */
+const APK = 'https://github.com/igobyharshy/Daylio-for-Work/releases/latest/download/Ontrack.apk';
+const DESKTOP = 'https://github.com/igobyharshy/Daylio-for-Work/releases/download/desktop/';
+function GetTheApp() {
+  return (
+    <section className="signin-apps" aria-label="Get the app">
+      <span className="t-ls c-muted signin-apps-t">Get the app</span>
+      <div className="signin-apps-row">
+        <a className="signin-app state" href={APK} rel="noopener">
+          <Icon name="android" size={24} /><span className="col"><span className="t-ls">Android</span><span className="t-bs c-muted">Latest APK</span></span><Icon name="download" size={20} className="c-muted" />
+        </a>
+        <a className="signin-app state" href={DESKTOP + 'Ontrack-Setup.exe'} rel="noopener">
+          <Icon name="windows" size={24} /><span className="col"><span className="t-ls">Windows</span><span className="t-bs c-muted">Latest installer</span></span><Icon name="download" size={20} className="c-muted" />
+        </a>
+      </div>
+      <span className="t-bs c-muted">Also for <a className="link-btn" href={DESKTOP + 'Ontrack.dmg'} rel="noopener">Mac</a> and <a className="link-btn" href={DESKTOP + 'Ontrack.AppImage'} rel="noopener">Linux</a>. Same account, always in sync.</span>
+    </section>
   );
 }
 

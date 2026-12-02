@@ -52,7 +52,7 @@ public class IJReceiver extends BroadcastReceiver {
         if (nm == null) return;
         android.net.Uri sound = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM);
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH_LOUD) == null) {
-            NotificationChannel ch = new NotificationChannel(CH_LOUD, "Alarm clock method (backup)", NotificationManager.IMPORTANCE_HIGH);
+            NotificationChannel ch = new NotificationChannel(CH_LOUD, "Alarm Journaling (backup)", NotificationManager.IMPORTANCE_HIGH);
             ch.setDescription("Rings if the alarm can't start normally");
             ch.setSound(sound, new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build());
             ch.enableVibration(true);
@@ -85,7 +85,7 @@ public class IJReceiver extends BroadcastReceiver {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH_NOTIFY) == null) {
-            NotificationChannel ch = new NotificationChannel(CH_NOTIFY, "Interval journal", NotificationManager.IMPORTANCE_HIGH);
+            NotificationChannel ch = new NotificationChannel(CH_NOTIFY, "Alarm Journaling", NotificationManager.IMPORTANCE_HIGH);
             ch.setDescription("Check-ins: what did you do this hour?");
             nm.createNotificationChannel(ch);
         }

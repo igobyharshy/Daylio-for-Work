@@ -26,7 +26,7 @@ for (const phone of [false, true]) {
   expect(page.url().includes('/settings/experimental'), k + ': /ladders should redirect while off, got ' + page.url());
   if (phone) expect(await page.locator('.m-nav .m-nav-item').count() === 5, k + ': 5 tabs while off');
   // turn it on
-  await page.locator('.ijs-hero [aria-label="Ladders"]').click(); await page.waitForTimeout(300);
+  await page.locator('.ijs-hero [aria-label="Habit Ladders"]').click(); await page.waitForTimeout(300);
   await page.screenshot({ path: out + k + '-0-setting.png', fullPage: true });
   if (phone) {
     const tabs = await page.locator('.m-nav .m-nav-item').allInnerTexts();

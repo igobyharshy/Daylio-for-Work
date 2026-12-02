@@ -5,7 +5,7 @@ import { useStore, useNow } from '../lib/store';
 import { useUI, type EntryDraft } from '../app/ui';
 import type { Entry, ID, Task } from '../lib/types';
 import { Icon } from '../ui/Icon';
-import { Btn, Chip, Dialog, Field, IBtn, MenuList, Popover, Seg, Tag, cx, useAnchor, Empty } from '../ui/kit';
+import { Btn, Chip, Confirm, Dialog, Field, IBtn, MenuList, Popover, Seg, Tag, cx, useAnchor, Empty } from '../ui/kit';
 import { DateTimePicker, DuePicker } from '../ui/pickers';
 import { EntryTrackerPills, EntryTrackersEditor, TrackerInput } from './trackers';
 import { checkinTrackers, fmtValue, type Tracker, type TrackerValue, type TrackerValues } from '../lib/trackers';
@@ -17,6 +17,7 @@ import {
 import { SampleBanner } from './common';
 import { useIsMobile } from '../lib/native';
 import { useCloseOnEsc } from './drawer';
+import { SwipeRow } from '../ui/swipe';
 
 // ---------- shared bits ----------
 export function TagAdder({ value, onChange }: { value: string[]; onChange: (tags: string[]) => void }) {
@@ -208,10 +209,11 @@ export function DayPanel() {
   const iso = d.iso;
   useCloseOnEsc(() => ui.openDay(null));
   const today = todayISO();
-  const entries = st.entries.filter(e => isoDate(new Date(e.whenAt)) === iso).sort((a, b) => a.whenAt.localeCompare(b.whenAt));
+  const entries = st.entries.filter(e => isoDate(new Date(e.whenAt)) === iso).sort((a, b) => b.whenAt.localeCompare(a.whenAt)); // newest first
   const trackers = checkinTrackers(st.settings.trackers);
   const c = st.checkinFor(iso);
   const [draft, setDraft] = useState<EntryDraft | null>(d.draft ?? null);
+  // the entry being edited opens in the entry sheet (from the bottom on phones), not inline
   const [open, setOpen] = useState<ID | null>(d.focusEntry ?? null);
   const [saved, setSaved] = useState(false);
   useEffect(() => { setDraft(d.draft ?? null); setOpen(d.focusEntry ?? null); }, [d]);
@@ -255,37 +257,63 @@ export function DayPanel() {
 
         <section className="col gap-8">
           <div className="row gap-8"><Icon name="draw" style={{ color: 'var(--tertiary)' }} /><span className="t-ts grow">Entries</span>{entries.length > 0 && <span className="t-bs c-muted">{entries.length}</span>}
-            {!draft && <Btn kind="tonal" icon="add" onClick={() => setDraft({ source: 'manual', whenAt: iso === today ? undefined : atTime(iso, '12:00').toISOString() })}>New entry</Btn>}</div>
-          {draft && <NewEntry key={JSON.stringify(draft)} draft={draft} iso={iso} onDone={() => setDraft(null)} />}
-          {entries.map(e => <EntryCard key={e.id} e={e} open={open === e.id} onToggle={() => setOpen(open === e.id ? null : e.id)} />)}
-          {!entries.length && !draft && <span className="t-bm c-muted" style={{ padding: '8px 0' }}>No entries on this day.</span>}
+            <Btn kind="tonal" icon="add" onClick={() => setDraft({ source: 'manual', whenAt: iso === today ? undefined : atTime(iso, '12:00').toISOString() })}>New entry</Btn></div>
+          {entries.map(e => <EntryCard key={e.id} e={e} open={false} onToggle={() => setOpen(e.id)} />)}
+          {!entries.length && <span className="t-bm c-muted" style={{ padding: '8px 0' }}>No entries on this day.</span>}
         </section>
       </div>
+      {draft && <EntrySheet key={JSON.stringify(draft)} draft={draft} iso={iso} onDone={() => setDraft(null)} />}
+      {open && entries.some(e => e.id === open) && <EntrySheet key={open} entry={entries.find(e => e.id === open)!} iso={iso} onDone={() => setOpen(null)} />}
     </aside>
   );
 }
 
-function NewEntry({ draft, iso, onDone }: { draft: EntryDraft; iso: string; onDone: () => void }) {
+/** New or existing entry in a sheet: from the bottom on phones (almost full height, so trackers fit), a dialog on a
+ *  computer. New: Save adds it to the list. Existing: changes are kept when you close it, so nothing is lost. */
+export function EntrySheet({ draft, entry, iso, onDone }: { draft?: EntryDraft; entry?: Entry; iso: string; onDone: () => void }) {
   const st = useStore();
   const toast = useToast();
-  const source = draft.source ?? (draft.taskIds?.length ? 'fromTask' : 'manual');
+  const source = draft?.source ?? (draft?.taskIds?.length ? 'fromTask' : 'manual');
   const defTag = st.settings.journalDefaults[source];
-  const [v, setV] = useState<EntryValue>({
-    body: draft.body ?? '', tags: draft.tags ?? (defTag ? [defTag] : []), taskIds: draft.taskIds ?? [], trackerValues: {},
-    whenAt: draft.whenAt ?? (iso === todayISO() ? new Date().toISOString() : atTime(iso, '12:00').toISOString()),
-  });
+  const [v, setV] = useState<EntryValue>(entry
+    ? { body: entry.body, tags: entry.tags, taskIds: entry.taskIds, trackerValues: entry.trackerValues, whenAt: entry.whenAt }
+    : { body: draft?.body ?? '', tags: draft?.tags ?? (defTag ? [defTag] : []), taskIds: draft?.taskIds ?? [], trackerValues: {},
+        whenAt: draft?.whenAt ?? (iso === todayISO() ? new Date().toISOString() : atTime(iso, '12:00').toISOString()) });
+  const [ask, setAsk] = useState(false);
+  const changed = !entry || v.body !== entry.body || v.whenAt !== entry.whenAt || v.tags.join() !== entry.tags.join() || v.taskIds.join() !== entry.taskIds.join() || JSON.stringify(v.trackerValues) !== JSON.stringify(entry.trackerValues);
   const save = () => {
     if (!v.body.trim()) return;
-    st.addEntry({ ...v, body: v.body.trim() });
-    v.taskIds.forEach(id => { const t = st.taskById(id); if (t && t.reflection === 'needed') st.updateTask(id, { reflection: 'done' }); });
-    toast.show('Journal entry saved', { icon: 'checkCircle', duration: 3000 });
+    if (entry) { if (changed) { st.updateEntry(entry.id, { ...v, body: v.body.trim() }); toast.show('Entry saved', { icon: 'checkCircle', duration: 2000 }); } }
+    else {
+      st.addEntry({ ...v, body: v.body.trim() });
+      v.taskIds.forEach(id => { const t = st.taskById(id); if (t && t.reflection === 'needed') st.updateTask(id, { reflection: 'done' }); });
+      toast.show('Journal entry saved', { icon: 'checkCircle', duration: 3000 });
+    }
     onDone();
   };
+  // closing: an edit keeps what you typed; a new entry with words in it asks first
+  const close = () => { if (entry) { if (changed && v.body.trim()) save(); else onDone(); } else if (v.body.trim()) setAsk(true); else onDone(); };
+  const remove = () => { if (!entry) return; const undo = st.removeEntry(entry.id); toast.show('Entry deleted', { icon: 'trash', action: { label: 'Undo', onClick: undo }, duration: 6000 }); onDone(); };
   return (
-    <div className="entry-card open" onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); }}>
-      <EntryForm value={v} onChange={p => setV(x => ({ ...x, ...p }))} question={questionFor(source)} autoFocus />
-      <div className="dialog-actions" style={{ paddingTop: 0 }}><span className="t-bs c-muted">Ctrl + Enter to save</span><span className="spacer" /><Btn kind="text" onClick={onDone}>Cancel</Btn><Btn disabled={!v.body.trim()} onClick={save}>Save</Btn></div>
-    </div>
+    <Dialog onClose={close} width={600} className="entry-sheet" label={entry ? 'Edit entry' : 'New entry'}>
+      <div className="entry-sheet-head">
+        <span className="sheet-grab" aria-hidden />
+        <div className="row gap-8">
+          <span className="t-tl grow">{entry ? 'Entry' : 'New entry'}</span>
+          {entry && <IBtn icon="trash" label="Delete entry" onClick={remove} />}
+          <IBtn icon="close" label="Close" onClick={close} />
+        </div>
+      </div>
+      <div className="entry-sheet-body" onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); }}>
+        <EntryForm value={v} onChange={p => setV(x => ({ ...x, ...p }))} question={entry ? (entry.taskIds.length ? 'What happened, and what will you do differently?' : 'What’s on your mind?') : questionFor(source)} autoFocus={!entry} />
+      </div>
+      <div className="dialog-actions entry-sheet-foot">
+        <span className="t-bs c-muted hide-phone">Ctrl + Enter to save</span><span className="spacer" />
+        <Btn kind="text" onClick={close}>{entry ? 'Close' : 'Cancel'}</Btn>
+        <Btn disabled={!v.body.trim() || (!!entry && !changed)} onClick={save}>Save</Btn>
+      </div>
+      {ask && <Confirm title="Discard this entry?" body="What you wrote won’t be saved." confirm="Discard" danger onConfirm={onDone} onClose={() => setAsk(false)} />}
+    </Dialog>
   );
 }
 
@@ -332,7 +360,7 @@ export function JournalPage() {
   const [q, setQ] = useState('');
   const fa = useAnchor();
   const [month, setMonth] = useState(() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), 1); });
-  const pending = needsReflection(st.tasks).length;
+  const pending = needsReflection(st.settings.reflections === false ? [] : st.tasks).length;
   const ql = q.trim().toLowerCase();
   const entries = st.entries.filter(e => (!tags.length || tags.some(t => e.tags.includes(t))) && (!ql || e.body.toLowerCase().includes(ql))).sort((a, b) => b.whenAt.localeCompare(a.whenAt));
   const tagCount = (t: string) => st.entries.filter(e => e.tags.includes(t)).length;
@@ -477,20 +505,21 @@ export function ReviewPage() {
   const st = useStore();
   const nav = useNavigate();
   const toast = useToast();
-  const queue = needsReflection(st.tasks);
-  const [selId, setSelId] = useState<ID | null>(null);
-  const sel = queue.find(t => t.id === selId) ?? queue[0];
-  const blank = (): EntryValue => ({ body: '', tags: [st.settings.journalDefaults.review].filter(Boolean), whenAt: new Date().toISOString(), taskIds: [], trackerValues: {} });
-  const [v, setV] = useState<EntryValue>(blank);
-  const sa = useAnchor();
+  const queue = needsReflection(st.settings.reflections === false ? [] : st.tasks);
+  const [openId, setOpenId] = useState<ID | null>(null);
+  const [snoozeAt, setSnoozeAt] = useState<{ id: ID; el: HTMLElement } | null>(null);
   const [custom, setCustom] = useState(false);
-  useEffect(() => { setV(blank()); }, [sel?.id]); // eslint-disable-line
-  const idx = sel ? queue.indexOf(sel) : -1;
-  const next = () => { const n = queue[idx + 1] ?? queue.find(t => t.id !== sel?.id); setSelId(n?.id ?? null); };
-  const snooze = (until: Date) => { if (!sel) return; st.updateTask(sel.id, { snoozeUntil: until.toISOString() }); toast.show(`Snoozed until ${relDay(isoDate(until)) === 'today' ? '' : cap(relDay(isoDate(until))) + ' '}${fmtClock(until)}`, { icon: 'snooze' }); next(); };
-  const dismiss = () => { if (!sel) return; const id = sel.id; st.updateTask(id, { reflection: 'dismissed' }); toast.show('Dismissed', { action: { label: 'Undo', onClick: () => st.updateTask(id, { reflection: 'needed' }) } }); next(); };
+  const rowEls = useRef(new Map<ID, HTMLElement>());
   const reason = (t: Task) => { const o = outcome(t, st.settings); return { over: (o.diffMin ?? 0) > 0 ? o.diffMin! : 0, late: o.lateMin ?? 0 }; };
-  if (!sel) {
+  const snooze = (id: ID, until: Date) => {
+    st.updateTask(id, { snoozeUntil: until.toISOString() });
+    toast.show(`Snoozed until ${relDay(isoDate(until)) === 'today' ? '' : cap(relDay(isoDate(until))) + ' '}${fmtClock(until)}`, { icon: 'snooze', action: { label: 'Undo', onClick: () => st.updateTask(id, { snoozeUntil: null }) } });
+  };
+  const skip = (id: ID) => { st.updateTask(id, { reflection: 'dismissed' }); toast.show('Skipped', { icon: 'skip', action: { label: 'Undo', onClick: () => st.updateTask(id, { reflection: 'needed' }) } }); };
+  const askSnooze = (id: ID) => { const el = rowEls.current.get(id); if (el) setSnoozeAt({ id, el }); };
+  const closeSnooze = () => { setSnoozeAt(null); setCustom(false); };
+  const open = queue.find(t => t.id === openId);
+  if (!queue.length) {
     return (
       <>
         <Crumbs />
@@ -498,77 +527,103 @@ export function ReviewPage() {
       </>
     );
   }
-  const p = st.projectById(sel.projectId);
-  const est = sel.estimateMin ?? 0;
-  const took = elapsed(sel) / 60000;
-  const due = dueAt(sel, st.settings);
-  const r = reason(sel);
   return (
     <>
       <Crumbs />
-      <div className="page-head"><div className="title"><span className="t-hl">Needs reflection</span><span className="t-bm c-muted">{queue.length} {queue.length === 1 ? 'task' : 'tasks'} ran over their estimate or finished late. Write a line on each while it’s fresh.</span></div><span className="count" style={{ height: 32, borderRadius: 16, padding: '0 12px' }}>{idx + 1} of {queue.length}</span></div>
-      <div className="row gap-24" style={{ alignItems: 'flex-start' }}>
-        <div className="col gap-8" style={{ width: 340, flex: 'none' }}>
-          {queue.map(t => {
-            const on = t.id === sel.id;
-            const rr = reason(t);
-            return (
-              <button key={t.id} className="row gap-12 state" onClick={() => setSelId(t.id)} style={{ alignItems: 'flex-start', padding: 16, borderRadius: 16, textAlign: 'left', background: on ? 'var(--secondary-container)' : 'var(--surface-low)', color: on ? 'var(--on-secondary-container)' : undefined }}>
-                <Icon name={rr.over ? 'hourglass' : 'event'} style={{ color: on ? undefined : 'var(--outline)' }} />
-                <span className="col gap-4 grow"><span className="t-tm">{t.title}</span><span className="t-bm" style={{ opacity: 0.8 }}>{t.estimateMin ? `Estimate ${fmtMin(t.estimateMin)} · took ${fmtMin(elapsed(t) / 60000)}` : `Took ${fmtMin(elapsed(t) / 60000)}`}</span></span>
-                <span className="col gap-4" style={{ alignItems: 'flex-end' }}>{rr.over > 0 && <Tag kind="warn">+{fmtMin(rr.over)} over</Tag>}{rr.late > 0 && <Tag kind="err">{fmtMin(rr.late)} late</Tag>}</span>
+      <div className="page-head"><div className="title"><span className="t-hl">Needs reflection</span><span className="t-bm c-muted">{queue.length} {queue.length === 1 ? 'task' : 'tasks'} ran over or finished late</span></div></div>
+      <div className="rv-hint t-bs c-muted"><Icon name="swipeR" size={18} />Slide right to skip<span className="rv-dot" /><Icon name="swipeL" size={18} />left to snooze<span className="rv-dot" />tap to write</div>
+      <div className="rv-list">
+        {queue.map(t => {
+          const r = reason(t), p = st.projectById(t.projectId);
+          return (
+            <SwipeRow key={t.id} label={t.title}
+              right={{ label: 'Skip', icon: 'skip', tone: 'neutral', run: () => skip(t.id) }}
+              left={{ label: 'Snooze', icon: 'snooze', tone: 'tertiary', run: () => askSnooze(t.id) }}>
+              <button ref={el => { if (el) rowEls.current.set(t.id, el); }} className="rv-row state" onClick={() => setOpenId(t.id)}>
+                <span className="rv-ic"><Icon name={r.over ? 'hourglass' : 'event'} size={20} /></span>
+                <span className="col grow" style={{ minWidth: 0 }}>
+                  <span className="t-bl rv-title">{t.title}</span>
+                  <span className="t-bs c-muted ellipsis">{p && !p.isInbox ? `${p.name} · ` : ''}{t.estimateMin ? `${fmtMin(t.estimateMin)} estimate · took ${fmtMin(elapsed(t) / 60000)}` : `Took ${fmtMin(elapsed(t) / 60000)}`}</span>
+                </span>
+                <span className="col gap-4" style={{ alignItems: 'flex-end', flex: 'none' }}>{r.over > 0 && <Tag kind="warn">+{fmtMin(r.over)}</Tag>}{r.late > 0 && <Tag kind="err">{fmtMin(r.late)} late</Tag>}</span>
               </button>
-            );
-          })}
-        </div>
-        <div className="col gap-24 grow" style={{ background: 'var(--surface-lowest)', border: '1px solid var(--outline-variant)', borderRadius: 28, padding: 32 }}>
-          <div className="col gap-8" style={{ alignItems: 'flex-start' }}>
-            {p && <Chip emoji={p.emoji}>{p.name}</Chip>}
-            <span className="t-hs">{sel.title}</span>
-            <span className="t-bm c-muted">{due ? `Due ${fmtDayShort(due)} ${fmtClock(due)} · ` : ''}{sel.finishedAt ? `finished ${fmtDayShort(sel.finishedAt)} ${fmtClock(sel.finishedAt)}` : 'still open'}</span>
-            <span className="row gap-8">{r.over > 0 && <Tag kind="warn" icon="hourglass">Ran {fmtMin(r.over)} over its estimate</Tag>}{r.late > 0 && <Tag kind="err" icon="event">Finished {fmtMin(r.late)} late</Tag>}</span>
-          </div>
-          {est > 0 && (
-            <div className="col gap-8">
-              <div className="row" style={{ gap: 2, height: 12 }}>
-                <i style={{ flex: Math.min(est, took) || 0.01, height: 12, background: 'var(--primary)', borderRadius: 6 }} />
-                {took < est && <i style={{ flex: est - took, height: 12, background: 'var(--secondary-container)', borderRadius: 6 }} />}
-                {took > est && <i style={{ flex: Math.max(took - est, est * 0.03), height: 12, background: 'var(--warning)', borderRadius: 6 }} />}
-              </div>
-              <div className="row" style={{ justifyContent: 'space-between' }}><span className="t-bs c-muted">Took {fmtMin(took)} of a {fmtMin(est)} estimate</span>{took > est && <span className="t-lm c-warn">+{fmtMin(took - est)} over</span>}</div>
-            </div>
-          )}
-          <EntryForm value={v} onChange={pp => setV(x => ({ ...x, ...pp }))} question="What happened, and what will you do differently?" showWhen={false} showLinked={false} autoFocus />
-          <div className="dialog-actions" style={{ paddingTop: 0 }}>
-            <Btn kind="text" icon="snooze" onClick={e => sa.open(e)}>Snooze</Btn>
-            <Btn kind="text" icon="close" onClick={dismiss}>Dismiss</Btn>
-            <span className="spacer" />
-            <Btn kind="outlined" onClick={next} disabled={queue.length < 2}>Skip for now</Btn>
-            <Btn icon="check" disabled={!v.body.trim()} onClick={() => {
-              st.addEntry({ body: v.body.trim(), tags: v.tags, taskIds: [sel.id], whenAt: sel.finishedAt ?? new Date().toISOString(), trackerValues: v.trackerValues });
-              st.updateTask(sel.id, { reflection: 'done', snoozeUntil: null });
-              toast.show('Saved to your journal', { icon: 'checkCircle', duration: 2500 });
-              if (queue.length <= 1) nav('/journal'); else next();
-            }}>Save & next</Btn>
-          </div>
-        </div>
+            </SwipeRow>
+          );
+        })}
       </div>
-      {sa.isOpen && !custom && (
-        <Popover anchor={sa.el} onClose={sa.close} placement="above-start">
-          <MenuList width={320} onClose={sa.close} items={[
+      {open && <ReflectSheet t={open} onClose={() => setOpenId(null)} onSkip={() => { skip(open.id); setOpenId(null); }}
+        onSnooze={() => { const id = open.id; setOpenId(null); setTimeout(() => askSnooze(id), 60); }}
+        onSaved={() => { const i = queue.findIndex(x => x.id === open.id); const n = queue[i + 1] ?? queue[i - 1]; setOpenId(n && n.id !== open.id ? n.id : null); }} />}
+      {snoozeAt && !custom && (
+        <Popover anchor={snoozeAt.el} onClose={closeSnooze} placement="below-end">
+          <MenuList width={320} onClose={closeSnooze} items={[
             { label: 'Remind me' },
-            { t: 'In 30 min', ic: 'snooze', sup: fmtClock(new Date(Date.now() + 30 * 60000)), onClick: () => snooze(new Date(Date.now() + 30 * 60000)) },
-            { t: 'Tomorrow morning', ic: 'sun', sup: fmtClock(atTime(isoDate(addDays(new Date(), 1)), st.settings.workStart)), onClick: () => snooze(atTime(isoDate(addDays(new Date(), 1)), st.settings.workStart)) },
+            { t: 'In 30 min', ic: 'snooze', sup: fmtClock(new Date(Date.now() + 30 * 60000)), onClick: () => snooze(snoozeAt.id, new Date(Date.now() + 30 * 60000)) },
+            { t: 'This evening', ic: 'moon', sup: fmtClock(atTime(todayISO(), st.settings.workEnd)), onClick: () => snooze(snoozeAt.id, atTime(todayISO(), st.settings.workEnd).getTime() > Date.now() ? atTime(todayISO(), st.settings.workEnd) : new Date(Date.now() + 60 * 60000)) },
+            { t: 'Tomorrow morning', ic: 'sun', sup: fmtClock(atTime(isoDate(addDays(new Date(), 1)), st.settings.workStart)), onClick: () => snooze(snoozeAt.id, atTime(isoDate(addDays(new Date(), 1)), st.settings.workStart)) },
             { t: 'Pick a time…', ic: 'event', keepOpen: true, onClick: () => setCustom(true) },
           ]} />
         </Popover>
       )}
-      {sa.isOpen && custom && (
-        <Popover anchor={sa.el} onClose={() => { setCustom(false); sa.close(); }} placement="above-start">
-          <FuturePick onPick={d => { setCustom(false); sa.close(); snooze(d); }} onCancel={() => { setCustom(false); sa.close(); }} />
+      {snoozeAt && custom && (
+        <Popover anchor={snoozeAt.el} onClose={closeSnooze} placement="below-end">
+          <FuturePick onPick={d => { snooze(snoozeAt.id, d); closeSnooze(); }} onCancel={closeSnooze} />
         </Popover>
       )}
     </>
+  );
+}
+
+/** write the reflection for one task: a sheet from the bottom on phones, a dialog on a computer (like journal entries) */
+function ReflectSheet({ t, onClose, onSkip, onSnooze, onSaved }: { t: Task; onClose: () => void; onSkip: () => void; onSnooze: () => void; onSaved: () => void }) {
+  const st = useStore();
+  const toast = useToast();
+  const [v, setV] = useState<EntryValue>({ body: '', tags: [st.settings.journalDefaults.review].filter(Boolean), whenAt: new Date().toISOString(), taskIds: [], trackerValues: {} });
+  const p = st.projectById(t.projectId);
+  const est = t.estimateMin ?? 0, took = elapsed(t) / 60000;
+  const o = outcome(t, st.settings), over = (o.diffMin ?? 0) > 0 ? o.diffMin! : 0, late = o.lateMin ?? 0;
+  const due = dueAt(t, st.settings);
+  const save = () => {
+    if (!v.body.trim()) return;
+    st.addEntry({ body: v.body.trim(), tags: v.tags, taskIds: [t.id], whenAt: t.finishedAt ?? new Date().toISOString(), trackerValues: v.trackerValues });
+    st.updateTask(t.id, { reflection: 'done', snoozeUntil: null });
+    toast.show('Saved to your journal', { icon: 'checkCircle', duration: 2500 });
+    onSaved();
+  };
+  return (
+    <Dialog onClose={onClose} width={600} className="entry-sheet" label="Reflect">
+      <div className="entry-sheet-head">
+        <span className="sheet-grab" aria-hidden />
+        <div className="row gap-8" style={{ alignItems: 'flex-start' }}>
+          <span className="col gap-4 grow" style={{ minWidth: 0 }}>
+            {p && !p.isInbox && <span className="t-bs c-muted row gap-4"><Glyph v={p.emoji} />{p.name}</span>}
+            <span className="t-tl">{t.title}</span>
+          </span>
+          <IBtn icon="close" label="Close" onClick={onClose} />
+        </div>
+      </div>
+      <div className="entry-sheet-body col gap-16" onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); }}>
+        <div className="col gap-8">
+          <span className="t-bs c-muted">{due ? `Due ${fmtDayShort(due)} ${fmtClock(due)} · ` : ''}{t.finishedAt ? `finished ${fmtDayShort(t.finishedAt)} ${fmtClock(t.finishedAt)}` : 'still open'}</span>
+          <span className="row gap-8" style={{ flexWrap: 'wrap' }}>{over > 0 && <Tag kind="warn" icon="hourglass">Ran {fmtMin(over)} over its estimate</Tag>}{late > 0 && <Tag kind="err" icon="event">Finished {fmtMin(late)} late</Tag>}</span>
+          {est > 0 && <>
+            <div className="row" style={{ gap: 2, height: 10 }}>
+              <i style={{ flex: Math.min(est, took) || 0.01, height: 10, background: 'var(--primary)', borderRadius: 5 }} />
+              {took < est && <i style={{ flex: est - took, height: 10, background: 'var(--secondary-container)', borderRadius: 5 }} />}
+              {took > est && <i style={{ flex: Math.max(took - est, est * 0.03), height: 10, background: 'var(--warning)', borderRadius: 5 }} />}
+            </div>
+            <span className="t-bs c-muted">Took {fmtMin(took)} of a {fmtMin(est)} estimate</span>
+          </>}
+        </div>
+        <EntryForm value={v} onChange={pp => setV(x => ({ ...x, ...pp }))} question="What happened, and what will you do differently?" showWhen={false} showLinked={false} autoFocus />
+      </div>
+      <div className="dialog-actions entry-sheet-foot">
+        <Btn kind="text" icon="snooze" onClick={onSnooze}>Snooze</Btn>
+        <Btn kind="text" icon="skip" onClick={onSkip}>Skip</Btn>
+        <span className="spacer" />
+        <Btn icon="check" disabled={!v.body.trim()} onClick={save}>Save</Btn>
+      </div>
+    </Dialog>
   );
 }
 
