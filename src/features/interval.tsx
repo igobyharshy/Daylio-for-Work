@@ -126,6 +126,14 @@ export function IntervalJournalHost() {
     }
   }, [active, answered, native]);
 
+  const [snoozed, setSnoozed] = useState<{ a: Active; until: number } | null>(null);
+  // web and computers: when the snooze runs out, ask again (the phone app rings by itself)
+  useEffect(() => {
+    if (!snoozed) return;
+    const t = window.setTimeout(() => { setSnoozed(null); if (!native) setActive(x => x ?? { ...snoozed.a, ringing: snoozed.a.style === 'alarm' }); }, Math.max(0, snoozed.until - Date.now()));
+    return () => window.clearTimeout(t);
+  }, [snoozed, native]);
+
   // Settings → "Try it now"
   useEffect(() => {
     const h = (e: Event) => {
@@ -137,16 +145,42 @@ export function IntervalJournalHost() {
     return () => window.removeEventListener('ot-ij-try', h);
   }, [native, c.style, c.strict]);
 
-  if (!active) return null;
-  // snooze (5, 10 or 15 min): the phone app re-rings by itself; elsewhere ask again while Ontrack is open
-  const later = (a: Active, min: number) => { setActive(null); if (!native && !a.preview) window.setTimeout(() => setActive(x => x ?? { ...a, ringing: a.style === 'alarm' }), min * 60000); };
-  return createPortal(<IntervalCheckin a={active} c={c} onDone={() => setActive(null)} onLater={min => later(active, min)} />, document.body);
+  // snooze (5, 10 or 15 min). The phone app re-rings by itself and shows a countdown notification you can tap;
+  // in the app (every device) a small pill counts down too: tap "Write now" when you're free sooner.
+  const later = (a: Active, min: number) => {
+    setActive(null);
+    if (a.preview) return;
+    const until = Date.now() + min * 60000;
+    setSnoozed({ a, until });
+  };
+  const writeNow = () => {
+    if (!snoozed) return;
+    if (native) IntervalAlarm.cancelSnooze().catch(() => { /* older app: it still rings later */ });
+    setActive({ ...snoozed.a, ringing: false });
+    setSnoozed(null);
+  };
+  return (
+    <>
+      {snoozed && !active && <SnoozePill until={snoozed.until} onNow={writeNow} />}
+      {active && createPortal(<IntervalCheckin a={active} c={c} onDone={() => { setActive(null); setSnoozed(null); }} onLater={min => later(active, min)} />, document.body)}
+    </>
+  );
 }
 
-/** The check-in.
- *  Alarm style: rings until "I'm here". While you write, a bar at the top drains when you stop typing; when it runs
- *  out you're back on the "I'm here" screen. The first two times that's silent; the third time it rings and keeps
- *  ringing until you save. Leaving the app (strict) brings you straight back, silently. */
+/** a snoozed check-in counting down; "Write now" opens it straight away */
+function SnoozePill({ until, onNow }: { until: number; onNow: () => void }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = window.setInterval(() => tick(x => x + 1), 1000); return () => window.clearInterval(t); }, []);
+  const left = Math.max(0, until - Date.now());
+  return createPortal(
+    <div className="ij-snzpill" role="status">
+      <Icon name="alarmOn" size={18} />
+      <span className="t-ls">Snoozed</span>
+      <span className="t-bm tnum">{Math.floor(left / 60000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')}</span>
+      <button className="ij-snzpill-go state" onClick={onNow}>Write now</button>
+    </div>, document.body);
+}
+
 function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJournal; onDone: () => void; onLater: (min: number) => void }) {
   const st = useStore();
   const toast = useToast();
@@ -768,10 +802,9 @@ function IJTrackers({ c, set }: { c: IntervalJournal; set: (p: Partial<IntervalJ
         { t: 'New tracker', ic: 'add' as const, onClick: () => setAdding(true) },
       ]} /></Popover>}
       {adding && <AddTrackerDialog onClose={() => setAdding(false)} onPick={t => { setAdding(false); setEdit({ ...t, askOn: t.askOn === 'checkin' ? 'alarm' : t.askOn }); }} />}
-      {edit && <EditTrackerDialog initial={edit} onClose={() => setEdit(null)} onSave={t => {
+      {edit && <EditTrackerDialog initial={edit} onClose={() => setEdit(null)} onSave={(t, alarm) => {
         const isNew = !st.settings.trackers.some(x => x.id === t.id && !x.archived);
-        saveTracker(st, t);
-        if (t.askOn !== 'alarm' && t.askOn !== 'checkin' && !c.trackers.includes(t.id)) set({ trackers: [...c.trackers, t.id] });
+        saveTracker(st, t, alarm);
         if (isNew) toast.show(t.askOn === 'checkin' ? `${t.name} added to the daily check-in` : `${t.name} is asked at every check-in`, { icon: 'checkCircle' });
         setEdit(null);
       }} />}

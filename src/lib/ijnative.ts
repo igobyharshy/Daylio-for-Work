@@ -17,7 +17,13 @@ interface IntervalAlarmPlugin {
   ring(): Promise<void>;
   complete(o: { slot: number }): Promise<void>;
   /** snooze: rings again in 5–15 minutes (strict comes back strict; apps before android-9 ignore it) */
-  later(o: { minutes: number; strict?: boolean }): Promise<void>;
+  later(o: { minutes: number; strict?: boolean }): Promise<{ at?: number }>;
+  /** android-11+: drop a snoozed check-in's re-ring and countdown (writing it now) */
+  cancelSnooze(): Promise<void>;
+  /** android-11+: keep the screen on (Focus mode) */
+  keepAwake(o: { on: boolean }): Promise<void>;
+  /** android-11+: remember light/dark for the next cold start */
+  theme(o: { dark: boolean; bg: string }): Promise<void>;
   testNow(o: { style: 'notify' | 'alarm'; strict: boolean; seconds: number }): Promise<void>;
   permissions(): Promise<IJPermissions>;
   openPermission(o: { kind: IJPermissionKind }): Promise<void>;

@@ -4,7 +4,7 @@ import { useStore } from '../lib/store';
 import { useUI } from '../app/ui';
 import { Icon, type IconName } from '../ui/Icon';
 import { Btn, IBtn, Popover, Seg, Switch, cx, useAnchor } from '../ui/kit';
-import { AddTaskBar, FilterButton, FilterChips, NothingRunning, ProjectLabel, RunCard, TaskBoard, TaskGroups, applyTaskFilter, EMPTY_FILTER, DueText, toneDot, type TaskFilter } from './tasks';
+import { AddTaskBar, FilterButton, FilterChips, NothingRunning, ProjectLabel, RunCard, TaskBoard, TaskGroups, applyTaskFilter, EMPTY_FILTER, DueText, toneDot, useSavedFilter, type TaskFilter } from './tasks';
 import { activeTask, archivedIds, hiddenTasks, isLive, myDayTasks, shownInMyDay } from '../lib/select';
 import { CORE_STATUSES, rowFields, type RowField, type RowFieldPref } from '../lib/types';
 import { fmtDayLong, isDone, isOverdue, todayISO } from '../lib/time';
@@ -18,7 +18,7 @@ import { GettingStarted } from './onboarding';
 export function MyDayPage() {
   const st = useStore();
   const mini = useMiniTimer();
-  const [filter, setFilter] = useState<TaskFilter>(EMPTY_FILTER);
+  const [filter, setFilter] = useSavedFilter('myDay'); // stays until you clear it
   const view = st.settings.myDayView;
   const all = myDayTasks(st.tasks, st.projects);
   const tasks = applyTaskFilter(all, filter, st.settings);

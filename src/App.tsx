@@ -79,8 +79,9 @@ function Shell() {
   const loc = useLocation();
   const mainRef = useRef<HTMLElement>(null);
   const mobile = useIsMobile();
-  useApplyTheme(st.settings.theme ?? 'light');
-  useApplyAccent(st.settings.accent ?? 'purple');
+  // until your settings arrive, keep what index.html painted from the last visit (no light → dark flash)
+  useApplyTheme(st.loaded ? st.settings.theme ?? 'light' : null);
+  useApplyAccent(st.loaded ? st.settings.accent ?? 'purple' : null);
   useAutoUpdate();
   useUndoKeys();
   const toast = useToast();

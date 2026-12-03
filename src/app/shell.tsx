@@ -12,12 +12,15 @@ import { TimerChip } from '../features/common';
 import { ACCENTS } from '../lib/accents';
 import { useToast } from '../ui/Toast';
 import { useNavItems, type NavItem } from './navitems';
+import { IntervalAlarm } from '../lib/ijnative';
+import { isNative } from '../lib/native';
 import { useReplayIntro } from '../features/onboarding';
 import { fmtClock, fmtDayShort, relDay, isoDate, cap } from '../lib/time';
 
 /** Apply the colour theme to <html data-theme>; 'system' follows the device. Mirrors to localStorage so the next load paints right away. */
-export function useApplyTheme(theme: 'light' | 'dark' | 'system' = 'light') {
+export function useApplyTheme(theme: 'light' | 'dark' | 'system' | null = 'light') {
   useEffect(() => {
+    if (!theme) return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {
       const eff = theme === 'system' ? (mq.matches ? 'dark' : 'light') : theme;
@@ -25,6 +28,12 @@ export function useApplyTheme(theme: 'light' | 'dark' | 'system' = 'light') {
       // the browser/OS bar matches the theme's surface
       requestAnimationFrame(() => document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--surface').trim() || (eff === 'dark' ? '#141218' : '#fffbfe')));
       try { localStorage.setItem('ontrack-theme', theme); } catch { /* private mode */ }
+      // the phone app and the desktop app remember it too, so their next cold start opens in it
+      requestAnimationFrame(() => {
+        const bg = getComputedStyle(document.documentElement).getPropertyValue('--surface').trim() || (eff === 'dark' ? '#141218' : '#fffbfe');
+        if (isNative) IntervalAlarm.theme({ dark: eff === 'dark', bg }).catch(() => { /* app older than android-11 */ });
+        (window as unknown as { ontrackDesktop?: { theme?: (o: { dark: boolean; bg: string }) => void } }).ontrackDesktop?.theme?.({ dark: eff === 'dark', bg });
+      });
     };
     apply();
     mq.addEventListener('change', apply);
@@ -32,9 +41,10 @@ export function useApplyTheme(theme: 'light' | 'dark' | 'system' = 'light') {
   }, [theme]);
 }
 /** Apply the colour theme (<html data-accent>); purple is the baseline so it clears the attribute. */
-export function useApplyAccent(accent = 'purple') {
+export function useApplyAccent(accent: string | null = 'purple') {
   if (accent === 'amber') accent = 'brown'; // Amber was retired (2 Dec): it looked the same as Brown
   useEffect(() => {
+    if (!accent) return;
     if (!accent || accent === 'purple') delete document.documentElement.dataset.accent;
     else document.documentElement.dataset.accent = accent;
     try { localStorage.setItem('ontrack-accent', accent || 'purple'); } catch { /* private mode */ }

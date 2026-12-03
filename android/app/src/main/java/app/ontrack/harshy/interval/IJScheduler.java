@@ -11,7 +11,7 @@ import java.util.Calendar;
 /** Sets the next check-in alarm. Only one is set at a time; each one sets the next when it fires. */
 public final class IJScheduler {
     static final String ACTION_FIRE = "app.ontrack.harshy.interval.FIRE";
-    static final int RC_NEXT = 4710, RC_TEST = 4711, RC_LATER = 4712;
+    public static final int RC_NEXT = 4710, RC_TEST = 4711, RC_LATER = 4712;
     private IJScheduler() {}
 
     /** next check-in after now (ms), or 0 if there is none */

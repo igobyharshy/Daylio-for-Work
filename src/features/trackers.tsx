@@ -310,17 +310,22 @@ export function CheckinDialog({ onClose, day = todayISO() }: { onClose: () => vo
 }
 
 export const askOnText = (t: Tracker) => t.askOn === 'checkin' ? 'the daily check-in' : t.askOn === 'every' ? 'every journal entry' : t.askOn === 'alarm' ? 'the Alarm Journaling check-ins' : `entries tagged ${t.tags.join(', ')}`;
-/** add or replace a tracker. "Alarm clock check-ins" trackers are also added to that method's list. */
-export function saveTracker(st: ReturnType<typeof useStore>, t: Tracker) {
+/** add or replace a tracker. `alarm`: also ask it at every Alarm Journaling check-in (the method's tracker list),
+ *  or stop. Left out: an alarm-only tracker is added there, nothing else changes. */
+export function saveTracker(st: ReturnType<typeof useStore>, t: Tracker, alarm?: boolean) {
   st.updateSettings(s => {
     const all = s.trackers;
     const trackers = all.some(x => x.id === t.id) ? all.map(x => (x.id === t.id ? t : x)) : [...all, t];
-    if (t.askOn !== 'alarm') return { trackers };
+    const want = alarm ?? (t.askOn === 'alarm' ? true : undefined);
+    if (want === undefined) return { trackers };
     const ij = s.experimental?.intervalJournal ?? {};
     const ids = ij.trackers ?? [];
-    return { trackers, experimental: { ...(s.experimental ?? {}), intervalJournal: { ...ij, trackers: ids.includes(t.id) ? ids : [...ids, t.id] } } };
+    const next = want ? (ids.includes(t.id) ? ids : [...ids, t.id]) : ids.filter(x => x !== t.id);
+    return { trackers, experimental: { ...(s.experimental ?? {}), intervalJournal: { ...ij, trackers: next } } };
   });
 }
+/** is this tracker asked at Alarm Journaling check-ins? */
+export const inAlarm = (st: ReturnType<typeof useStore>, t: { id?: string; askOn: string }) => t.askOn === 'alarm' || (!!t.id && (st.settings.experimental?.intervalJournal?.trackers ?? []).includes(t.id));
 
 // ---------- Settings · Trackers (J01) ----------
 export function TrackersSettings() {
@@ -349,27 +354,29 @@ export function TrackersSettings() {
       <span style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', background: t.type === 'points' && t.higherIs === 'worse' ? 'var(--error-container)' : 'var(--secondary-container)', color: t.type === 'points' && t.higherIs === 'worse' ? 'var(--on-error-container)' : 'var(--on-secondary-container)' }}><Icon name={t.icon} /></span>
       <button className="col gap-2 grow" style={{ textAlign: 'left' }} onClick={() => setEdit(t)}><span className="t-tm">{t.name}</span><span className="t-bm c-muted">{describe(t)}</span></button>
       <span className="trk-prev"><TrackerPreview t={t} /></span>
-      {t.askOn !== 'checkin' && <span className="vpill"><Icon name={t.askOn === 'every' ? 'book' : t.askOn === 'alarm' ? 'alarmOn' : 'tag'} />{t.askOn === 'every' ? 'Every entry' : t.askOn === 'alarm' ? 'Alarm Journaling' : `Tagged ${t.tags.join(', ') || '—'}`}</span>}
+      <span className="row gap-6 trk-pills">
+        {(t.askOn === 'every' || t.askOn === 'tagged') && <span className="vpill"><Icon name={t.askOn === 'every' ? 'book' : 'tag'} />{t.askOn === 'every' ? 'Every entry' : `Tagged ${t.tags.join(', ') || '—'}`}</span>}
+        {inAlarm(st, t) && <span className="vpill"><Icon name="alarmOn" />Alarm Journaling</span>}
+      </span>
       <IBtn sm icon="more" label={`${t.name} options`} onClick={e => setMenu({ t, el: e.currentTarget as HTMLElement })} />
     </div>
   );
   return (
     <>
-      <div className="row gap-12 trk-head">
-        <div className="col gap-4 grow"><span className="t-tl">Journal trackers</span><span className="t-bm c-muted">Add your own scales and groups to the journal. All optional: each tracker only appears where you ask for it.</span></div>
-        <Btn kind="outlined" icon="lightbulb" onClick={() => setAdding(true)}>Browse suggestions</Btn>
-        <Btn icon="add" onClick={() => setAdding(true)}>Add tracker</Btn>
-      </div>
-      <section className="set-card" style={{ gap: 0, paddingBottom: 12 }}>
-        <div className="row gap-16 trk-sec-head" style={{ paddingBottom: 8 }}>
-          <div className="col gap-4 grow"><span className="t-tm">Daily check-in</span><span className="t-bm c-muted">Asked once a day from the top of Journal. Good for things about the day, like sleep and energy. Skip it any time.</span></div>
+      {/* one card, like every other settings card: title + what it is + its actions, then its two parts */}
+      <section className="set-card trk-card" style={{ gap: 0, paddingBottom: 12 }}>
+        <div className="row gap-12 trk-head">
+          <div className="col gap-4 grow"><span className="t-tm">Trackers</span><span className="t-bm c-muted">Your own scales and groups, like sleep or energy. Each one is asked only where you choose.</span></div>
+          <Btn kind="text" icon="lightbulb" onClick={() => setAdding(true)}>Suggestions</Btn>
+          <Btn kind="tonal" icon="add" onClick={() => setAdding(true)}>Add tracker</Btn>
+        </div>
+        <div className="row gap-16 trk-sec-head">
+          <div className="col gap-4 grow"><span className="t-ts">Daily check-in</span><span className="t-bm c-muted">Asked once a day from the top of Journal. Good for things about the day, like sleep and energy. Skip it any time.</span></div>
           <Chip icon="alarm" trail="chevDown" onClick={e => ra.open(e)}>{st.settings.checkinRemind ? `Remind me · ${fmtTime(st.settings.checkinRemind)}` : 'No reminder'}</Chip>
         </div>
         {daily.map(row)}
         {!daily.length && <span className="t-bm c-muted" style={{ padding: '12px 0' }}>No check-in trackers. Add one, and a short check-in appears at the top of Journal.</span>}
-      </section>
-      <section className="set-card" style={{ gap: 0, paddingBottom: 12 }}>
-        <div className="col gap-4" style={{ paddingBottom: 8 }}><span className="t-tm">On journal entries</span><span className="t-bm c-muted">Asked inside an entry: on every entry, or only when it has a certain tag.</span></div>
+        <div className="col gap-4 trk-sec-head"><span className="t-ts">On journal entries</span><span className="t-bm c-muted">Asked inside an entry: on every entry, or only when it has a certain tag. Alarm Journaling ones are asked at its check-ins.</span></div>
         {onEntries.map(row)}
         <div className="row gap-16 trk-row trk-tags" style={{ minHeight: 72, paddingRight: 8, borderTop: onEntries.length ? '1px solid var(--outline-variant)' : undefined }}>
           <span className="trk-spacer" style={{ width: 24 }} />
@@ -407,9 +414,9 @@ export function TrackersSettings() {
         { divider: true }, { t: 'No reminder', ic: 'bellOff', sel: !st.settings.checkinRemind, onClick: () => st.updateSettings({ checkinRemind: null }) },
       ]} /></Popover>}
       {adding && <AddTrackerDialog onClose={() => setAdding(false)} onPick={t => { setAdding(false); setEdit(t); }} />}
-      {edit && <EditTrackerDialog initial={edit} onClose={() => setEdit(null)} onSave={t => {
+      {edit && <EditTrackerDialog initial={edit} onClose={() => setEdit(null)} onSave={(t, alarm) => {
         const prev = all.find(x => x.id === t.id);
-        saveTracker(st, t);
+        saveTracker(st, t, alarm);
         if (!prev || prev.archived) toast.show(`${t.name} added to ${askOnText(t)}`, { icon: 'checkCircle' });
         setEdit(null);
       }} onArchive={'id' in edit ? () => { save(all.map(x => (x.id === (edit as Tracker).id ? { ...x, archived: true } : x))); setEdit(null); } : undefined} />}
@@ -477,16 +484,20 @@ function SegPick<T extends string>({ items, value, onChange }: { items: [T, stri
   );
 }
 
-export function EditTrackerDialog({ initial, onClose, onSave, onArchive }: { initial: Tracker | Omit<Tracker, 'id'>; onClose: () => void; onSave: (t: Tracker) => void; onArchive?: () => void }) {
+export function EditTrackerDialog({ initial, onClose, onSave, onArchive }: { initial: Tracker | Omit<Tracker, 'id'>; onClose: () => void; onSave: (t: Tracker, alarm: boolean) => void; onArchive?: () => void }) {
   const st = useStore();
   const [t, setT] = useState<Tracker>(() => ({ id: 'id' in initial ? initial.id : '', ...initial } as Tracker));
+  // where it's asked, any of: the daily check-in OR journal entries (every / tagged), and Alarm Journaling check-ins
+  const [alarm, setAlarm] = useState(() => inAlarm(st, { id: 'id' in initial ? initial.id : undefined, askOn: initial.askOn }));
+  const where = t.askOn === 'alarm' ? null : t.askOn;
+  const pickWhere = (v: 'checkin' | 'every' | 'tagged') => up({ askOn: where === v ? 'alarm' : v });
   const isNew = !st.settings.trackers.some(x => x.id === t.id);
   const ia = useAnchor(), ta = useAnchor();
   const [preview, setPreview] = useState<TrackerValue | undefined>(undefined);
   const up = (p: Partial<Tracker>) => setT(x => ({ ...x, ...p }));
   const changeType = (type: TrackerType) => setT(x => ({ ...blankTracker(type), id: x.id, name: x.name, question: x.question, icon: x.icon, askOn: x.askOn, tags: x.tags }));
   const nameClash = st.settings.trackers.some(x => x.id !== t.id && x.name.trim().toLowerCase() === t.name.trim().toLowerCase());
-  const valid = t.name.trim() && !nameClash && (t.type !== 'levels' || (t.levels ?? []).filter(Boolean).length >= 2) && (t.type !== 'group' || (t.options ?? []).filter(Boolean).length >= 1) && (t.type !== 'points' || (t.max ?? 0) > (t.min ?? 0)) && (t.askOn !== 'tagged' || t.tags.length > 0);
+  const valid = t.name.trim() && !nameClash && (t.type !== 'levels' || (t.levels ?? []).filter(Boolean).length >= 2) && (t.type !== 'group' || (t.options ?? []).filter(Boolean).length >= 1) && (t.type !== 'points' || (t.max ?? 0) > (t.min ?? 0)) && (t.askOn !== 'tagged' || t.tags.length > 0) && (where !== null || alarm);
   const levels = t.levels ?? [], options = t.options ?? [];
   const [dragL, setDragL] = useState<number | null>(null);
   const ijOn = !!st.settings.experimental?.intervalJournal?.on;
@@ -552,23 +563,31 @@ export function EditTrackerDialog({ initial, onClose, onSave, onArchive }: { ini
       )}
       {(t.type === 'duration' || t.type === 'time') && <span className="t-bs c-muted">{t.type === 'duration' ? 'Logged in hours and minutes.' : 'Logged as a clock time.'}</span>}
 
-      <div className="col" style={{ gap: 10 }}>
-        <span className="t-ts c-muted">Ask on</span>
-        {([['checkin', 'Daily check-in', 'Once a day, at the top of Journal'], ['every', 'Every entry', ''], ['tagged', 'Only entries tagged', ''],
-          ...(ijOn || t.askOn === 'alarm' ? [['alarm', 'Alarm Journaling check-ins', 'Every Alarm Journaling check-in, not on other entries']] as const : [])] as const).map(([v, l, sub]) => (
-          <div key={v} className="row gap-12" style={{ minHeight: v === 'tagged' ? 32 : undefined }}>
-            <button className="row gap-12" onClick={() => up({ askOn: v })} role="radio" aria-checked={t.askOn === v} style={{ textAlign: 'left' }}>
-              <Icon name={t.askOn === v ? 'radioOn' : 'circle'} size={20} style={{ color: t.askOn === v ? 'var(--primary)' : 'var(--on-surface-variant)' }} />
-              <span className="col"><span className={cx('t-bm', t.askOn === v && 't-ts')}>{l}</span>{sub && <span className="t-bs c-muted">{sub}</span>}</span>
+      <div className="col trk-askon" style={{ gap: 10 }}>
+        <span className="t-ts c-muted">Ask it in</span>
+        {([['checkin', 'Daily check-in', 'Once a day, at the top of Journal'], ['every', 'Every journal entry', ''], ['tagged', 'Journal entries tagged…', '']] as const).map(([v, l, sub]) => (
+          <div key={v} className="trk-ask">
+            <button className="row gap-12" onClick={() => pickWhere(v)} role="checkbox" aria-checked={where === v} style={{ textAlign: 'left' }}>
+              <Icon name={where === v ? 'checkBox' : 'checkBoxOff'} size={22} style={{ color: where === v ? 'var(--primary)' : 'var(--on-surface-variant)', flex: 'none' }} />
+              <span className="col"><span className={cx('t-bm', where === v && 't-ts')}>{l}</span>{sub && <span className="t-bs c-muted">{sub}</span>}</span>
             </button>
-            {v === 'tagged' && t.askOn === 'tagged' && (
-              <div className="row gap-8" style={{ flexWrap: 'wrap' }}>
+            {v === 'tagged' && where === 'tagged' && (
+              <div className="row gap-8 trk-ask-tags">
                 {t.tags.map(x => <Chip key={x} icon="tag" tone={tagChipTone(x)} onRemove={() => up({ tags: t.tags.filter(y => y !== x) })}>{x}</Chip>)}
                 <Chip icon="add" onClick={e => ta.open(e)}>add</Chip>
               </div>
             )}
           </div>
         ))}
+        {(ijOn || alarm) && (
+          <div className="trk-ask">
+            <button className="row gap-12" onClick={() => setAlarm(!alarm)} role="checkbox" aria-checked={alarm} style={{ textAlign: 'left' }}>
+              <Icon name={alarm ? 'checkBox' : 'checkBoxOff'} size={22} style={{ color: alarm ? 'var(--primary)' : 'var(--on-surface-variant)', flex: 'none' }} />
+              <span className="col"><span className={cx('t-bm', alarm && 't-ts')}>Alarm Journaling check-ins</span><span className="t-bs c-muted">At every check-in. Also listed under Trackers on its page.</span></span>
+            </button>
+          </div>
+        )}
+        <span className="t-bs c-muted">{where === null && !alarm ? 'Pick at least one.' : 'The first three are one choice: the daily check-in or journal entries. Alarm Journaling can go with any.'}</span>
       </div>
       <div className="col" style={{ gap: 10, background: 'var(--surface-lowest)', border: '1px solid var(--outline-variant)', borderRadius: 12, padding: 16 }}>
         <span className="t-lm c-faint">Preview in {t.askOn === 'checkin' ? 'the check-in' : t.askOn === 'alarm' ? 'an alarm check-in' : 'an entry'}</span>
@@ -579,7 +598,7 @@ export function EditTrackerDialog({ initial, onClose, onSave, onArchive }: { ini
         {onArchive && !isNew && <Btn kind="text" icon="folder" onClick={onArchive}>Archive</Btn>}
         <span className="spacer" />
         <Btn kind="text" onClick={onClose}>Cancel</Btn>
-        <Btn disabled={!valid} onClick={() => onSave({ ...t, id: t.id || trackerId(t.name), name: t.name.trim(), question: t.question.trim() || t.name.trim(), levels: t.levels?.map(l => l.trim()).filter(Boolean) })}>{isNew ? 'Add tracker' : 'Save'}</Btn>
+        <Btn disabled={!valid} onClick={() => onSave({ ...t, id: t.id || trackerId(t.name), name: t.name.trim(), question: t.question.trim() || t.name.trim(), levels: t.levels?.map(l => l.trim()).filter(Boolean) }, alarm)}>{isNew ? 'Add tracker' : 'Save'}</Btn>
       </div>
       {ia.isOpen && <Popover anchor={ia.el} onClose={ia.close}><div className="menu" style={{ padding: 12, minWidth: 0 }}><div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 40px)', gap: 4 }}>
         {ICON_CHOICES.map(n => <IBtn key={n} icon={n} label={n} kind={t.icon === n ? 'selected' : 'standard'} tip={false} onClick={() => { up({ icon: n }); ia.close(); }} />)}

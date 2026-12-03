@@ -50,7 +50,8 @@ export function LaddersPage() {
   const dayNav = live.length > 0 && (
     <div className="lad-daynav" role="group" aria-label="Day to log">
       <IBtn icon="chevLeft" label="Day before" onClick={() => setDay(plus(day, -1))} />
-      <button className={cx('lad-daynav-t state t-ls', day !== realToday && 'past')} onClick={() => setDay(realToday)} disabled={day === realToday} aria-label={day === realToday ? 'Today' : `${dayWord(day)}: back to today`}>{dayWord(day)}</button>
+      <button className={cx('lad-daynav-t state t-ls', day !== realToday && 'past')} onClick={() => setDay(realToday)} disabled={day === realToday}
+        data-tip={day === realToday ? undefined : 'Back to today'} aria-label={day === realToday ? 'Logging today' : `Logging ${dayWord(day)}: back to today`}>{day === realToday ? 'Today' : dayWord(day)}</button>
       <IBtn icon="chevRight" label="Next day" disabled={day >= realToday} onClick={() => setDay(plus(day, 1))} />
     </div>
   );
@@ -66,21 +67,20 @@ export function LaddersPage() {
   return (
     <>
       <div className="page-head">
-        <div className="title"><span className="t-hl">Habit Ladders</span><span className="t-bm c-muted">{live.length ? `${logged} of ${due.length} logged ${day === realToday ? 'today' : dayWord(day) === 'Yesterday' ? 'yesterday' : `on ${dayWord(day)}`}` : 'Habits with levels'}</span></div>
+        <div className="title"><span className="t-hl">Habit Ladders</span><span className="t-bm c-muted">{live.length ? `${logged} of ${due.length} logged` : 'Habits with levels'}</span></div>
         <div className="actions">
-          {!phone && dayNav}
+          {dayNav}
           {!phone && live.length > 0 && <Btn icon="add" onClick={() => setEdit('new')}>New ladder</Btn>}
         </div>
       </div>
-      {phone && dayNav}
       {!live.length ? <LaddersEmpty onNew={() => setEdit('new')} /> : (
         <div className="lad-list">
           {due.length > 0 && <section className="col gap-8">
-            <span className="section-label">{day === realToday ? 'Today' : dayWord(day)}</span>
+            <span className="section-label">To log</span>
             <div className="lad-grid" data-drop-group="lad-due" data-drop-grid>{due.map(h => <LadderCard key={h.id} h={h} day={day} dragProps={drag(h.id)} />)}</div>
           </section>}
           {rest.length > 0 && <section className="col gap-8">
-            <span className="section-label">{day === realToday ? 'Not today' : `Not on ${dayWord(day)}`}</span>
+            <span className="section-label">Not due</span>
             <div className="lad-grid" data-drop-group="lad-rest" data-drop-grid>{rest.map(h => <LadderCard key={h.id} h={h} day={day} rest dragProps={drag(h.id)} />)}</div>
           </section>}
           {archived.length > 0 && <section className="col gap-8">
@@ -335,7 +335,7 @@ export function LadderPage() {
 
           <div className="lad-panel">
             <div className="lad-panel-h"><span className="t-ts grow">Every day</span><span className="t-bs c-muted">Tap a day to log it</span></div>
-            <Heatmap h={h} m={m} today={today} sel={day} onPick={pick} weeks={phone ? 16 : 26} />
+            <Heatmap h={h} m={m} today={today} sel={day} onPick={pick} />
           </div>
 
           <div className="lad-panel">
@@ -415,32 +415,45 @@ function LevelMix({ h, counts, total }: { h: Habit; counts: number[]; total: num
 }
 
 /** weeks as columns, Monday at the top. Darker = higher level, red edge = missed. */
-function Heatmap({ h, m, today, sel, onPick, weeks }: { h: Habit; m: Map<string, HabitLog>; today: string; sel: string; onPick: (d: string) => void; weeks: number }) {
+function Heatmap({ h, m, today, sel, onPick }: { h: Habit; m: Map<string, HabitLog>; today: string; sel: string; onPick: (d: string) => void }) {
   const n = top(h);
+  // as many whole weeks as fit the card: square cells that always line up with the weekday labels
+  const box = useRef<HTMLDivElement>(null);
+  const [weeks, setWeeks] = useState(16);
+  const [cell, setCell] = useState(14);
+  useEffect(() => {
+    const el = box.current; if (!el) return;
+    const fit = () => {
+      const w = el.clientWidth - 22; // weekday labels + gap
+      const c = w < 420 ? 14 : 16, g = 3;
+      setCell(c);
+      setWeeks(Math.max(8, Math.min(53, Math.floor((w + g) / (c + g)))));
+    };
+    fit();
+    const ro = new ResizeObserver(fit); ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const end = plus(today, 6 - weekdayOf(today)); // Sunday of this week
   const start = plus(end, -(weeks * 7 - 1));
   const cols = Array.from({ length: weeks }, (_, w) => Array.from({ length: 7 }, (_, d) => plus(start, w * 7 + d)));
   const created = h.createdAt ? isoDate(new Date(h.createdAt)) : today;
   return (
-    <div className="lad-heat-wrap">
-      <div className="lad-heat-days" aria-hidden>{WEEKDAY_SHORT.map((l, i) => <span key={i}>{i % 2 === 0 ? l : ''}</span>)}</div>
-      <div className="lad-heat" style={{ gridTemplateColumns: `repeat(${weeks}, 1fr)` }}>
-        {cols.map((col, w) => (
-          <div key={w} className="lad-heat-col">
-            {parseDate(col[0]).getDate() <= 7 && <span className="lad-heat-m t-bs c-muted">{parseDate(col[0]).toLocaleDateString(undefined, { month: 'short' })}</span>}
-            {col.map(d => {
-              const l = m.get(d), on = isFor(h, d), future = d > today;
-              const missed = on && !weekly(h) && !future && d < today && d >= created && (!l || l.level <= 0);
-              return (
-                <button key={d} disabled={future} className={cx('lad-cell', future && 'future', !on && 'off', missed && 'miss', d === sel && 'sel', d === today && 'today')}
-                  style={l && l.level > 0 ? { background: rungColor(l.level, n) } : undefined}
-                  aria-label={`${fmtDayShort(d)}: ${l ? levelName(h, l.level) : on ? 'not logged' : 'not a day for it'}`}
-                  data-tip={future ? undefined : `${fmtDayShort(d)} · ${l ? levelName(h, l.level) : on ? 'not logged' : 'not a day for it'}`}
-                  onClick={() => onPick(d)} />
-              );
-            })}
-          </div>
-        ))}
+    <div className="lad-heat-wrap" ref={box} style={{ ['--cell' as string]: `${cell}px` }}>
+      <div className="lad-heat" style={{ gridTemplateColumns: `18px repeat(${weeks}, var(--cell))` }}>
+        <span className="lad-heat-corner" aria-hidden />
+        {cols.map((col, w) => <span key={'m' + w} className="lad-heat-m t-bs c-muted" aria-hidden style={{ gridColumn: w + 2, gridRow: 1 }}>{parseDate(col[0]).getDate() <= 7 ? parseDate(col[0]).toLocaleDateString(undefined, { month: 'short' }) : ''}</span>)}
+        {WEEKDAY_SHORT.map((l, i) => <span key={'d' + i} className="lad-heat-d" aria-hidden style={{ gridColumn: 1, gridRow: i + 2 }}>{i % 2 === 0 ? l : ''}</span>)}
+        {cols.map((col, w) => col.map((d, i) => {
+          const l = m.get(d), on = isFor(h, d), future = d > today;
+          const missed = on && !weekly(h) && !future && d < today && d >= created && (!l || l.level <= 0);
+          return (
+            <button key={d} disabled={future} className={cx('lad-cell', future && 'future', !on && 'off', missed && 'miss', d === sel && 'sel', d === today && 'today')}
+              style={{ gridColumn: w + 2, gridRow: i + 2, ...(l && l.level > 0 ? { background: rungColor(l.level, n) } : {}) }}
+              aria-label={`${fmtDayShort(d)}: ${l ? levelName(h, l.level) : on ? 'not logged' : 'not a day for it'}`}
+              data-tip={future ? undefined : `${fmtDayShort(d)} · ${l ? levelText(h, l.level) : on ? 'not logged' : 'not a day for it'}`}
+              onClick={() => onPick(d)} />
+          );
+        }))}
       </div>
       <div className="lad-heat-key t-bs c-muted" aria-hidden>
         <span>Level</span>

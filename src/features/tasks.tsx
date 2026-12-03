@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStore, useNow } from '../lib/store';
 import { useUI } from '../app/ui';
 import type { Project, Task, ID, Settings, Repeat } from '../lib/types';
@@ -582,6 +582,8 @@ export function AddTaskBar({ projectId, label = 'Add a task', inMyDay = true }: 
     return () => document.removeEventListener('pointerdown', h);
   }, [open, title, bulk, phone]);
   // the project stays as picked for the next task (handy when adding several)
+  // Shift+Enter: several tasks at once — what's typed becomes the first row, the cursor goes to a new one
+  const startList = () => { setBulk(b => [...(b ?? (title.trim() ? [title.trim()] : [])), '']); setTitle(''); };
   const reset = () => { setTitle(''); setEst(null); setRemind(null); setRep(null); setBulk(null); setDue({ date: todayISO(), time: null }); };
   const submitBulk = (items: string[]) => {
     // every line keeps the composer's project, due date, estimate and My Day; a line can still say "tomorrow 30m"
@@ -606,7 +608,7 @@ export function AddTaskBar({ projectId, label = 'Add a task', inMyDay = true }: 
     inputRef.current?.focus();
   };
   const submit = () => {
-    if (bulk) return submitBulk(bulk);
+    if (bulk) { const items = bulk.map(x => x.trim()).filter(Boolean); if (!items.length) return; return submitBulk(items); }
     const name = parsed.title.trim();
     if (!name) return;
     const repeat = parsed.repeat ?? rep;
@@ -646,13 +648,13 @@ export function AddTaskBar({ projectId, label = 'Add a task', inMyDay = true }: 
       <div className="add-panel phone" ref={wrapRef}>
         <div className="line">
           <input ref={inputRef} value={bulk ? '' : title} readOnly={!!bulk} onChange={e => setTitle(e.target.value)} placeholder={bulk ? `Send adds all ${bulk.length}` : 'Add a task'} aria-label="Task title" enterKeyHint="send"
-            onKeyDown={e => { if (e.key === 'Enter') submit(); if (e.key === 'Escape') { if (bulk) setBulk(null); else setOpen(false); } }} />
+            onKeyDown={e => { if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); startList(); return; } if (e.key === 'Enter') submit(); if (e.key === 'Escape') { if (bulk) setBulk(null); else setOpen(false); } }} />
           <button className="send" aria-label={bulk ? `Add ${bulk.length} tasks` : 'Add task'} disabled={!bulk && !parsed.title.trim()} onPointerDown={e => e.preventDefault()} onClick={submit}><Icon name="arrowUp" /></button>
         </div>
         {bulk && <PastedList items={bulk} noun={['task', 'tasks']} onChange={setBulk} onAdd={submit} onCancel={() => { setBulk(null); inputRef.current?.focus(); }} />}
         {(parsed.date || parsed.estimate || parsed.repeat)
           ? <div className="hint">Understood “{title.slice(parsed.title.length).trim()}” as {[parsed.repeat && repeatLabel(parsed.repeat).toLowerCase(), parsed.date && dueText.toLowerCase(), parsed.estimate && `a ${fmtMin(parsed.estimate)} estimate`].filter(Boolean).join(', ')}.</div>
-          : !title && !bulk && <div className="hint">Tip: type “Write brief tomorrow 45m” to set the day and estimate. Paste a list to add several.</div>}
+          : !title && !bulk && <div className="hint">Tip: type “Write brief tomorrow 45m” to set the day and estimate. Paste a list, or tap Several, to add many.</div>}
         <div className="chips">
           {!projectId && <Chip emoji={project?.emoji} onClick={e => pa.open(e)}>{project?.name ?? 'Inbox'}</Chip>}
           <Chip icon="event" sel={!!effDate} onClick={e => da.open(e)}>{dueText}</Chip>
@@ -660,6 +662,7 @@ export function AddTaskBar({ projectId, label = 'Add a task', inMyDay = true }: 
           <Chip icon="repeat" sel={!!(parsed.repeat ?? rep)} onClick={e => rpa.open(e)}>{parsed.repeat ?? rep ? repeatLabel(parsed.repeat ?? rep, parsed.date ?? due.date) : 'Repeat'}</Chip>
           <Chip icon="bell" sel={!!remind} onClick={e => ra.open(e)}>{remind ? `${cap(relDay(isoDate(new Date(remind))))} ${fmtClock(remind)}` : 'Remind'}</Chip>
           {!inMyDay && <Chip icon={myDay ? 'sunFill' : 'sun'} sel={myDay} onClick={() => setMyDay(!myDay)}>My Day</Chip>}
+          {!bulk && <Chip icon="bullets" onClick={startList}>Several</Chip>}
         </div>
         {pickers}
       </div>
@@ -669,8 +672,8 @@ export function AddTaskBar({ projectId, label = 'Add a task', inMyDay = true }: 
     <div className="add-panel" ref={wrapRef}>
       <div className="line">
         <Icon name="add" style={{ color: 'var(--primary)' }} />
-        <input ref={inputRef} value={bulk ? '' : title} readOnly={!!bulk} onChange={e => setTitle(e.target.value)} placeholder={bulk ? `Press Enter to add all ${bulk.length}` : 'What do you need to do?  Try “Write brief tomorrow 45m”, or paste a list'} aria-label="Task title"
-          onKeyDown={e => { if (e.key === 'Enter') submit(); if (e.key === 'Escape') { if (bulk) setBulk(null); else { reset(); setOpen(false); } } }} />
+        <input ref={inputRef} value={bulk ? '' : title} readOnly={!!bulk} onChange={e => setTitle(e.target.value)} placeholder={bulk ? `Press Enter to add all ${bulk.length}` : 'What do you need to do?  Try “Write brief tomorrow 45m”. Shift+Enter or paste for a list'} aria-label="Task title"
+          onKeyDown={e => { if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); startList(); return; } if (e.key === 'Enter') submit(); if (e.key === 'Escape') { if (bulk) setBulk(null); else { reset(); setOpen(false); } } }} />
         <span className="t-bs c-muted row gap-6" style={{ whiteSpace: 'nowrap' }}><span className="keycap">↵</span>Add{bulk ? ` ${bulk.length}` : ''}</span>
       </div>
       {bulk && <PastedList items={bulk} noun={['task', 'tasks']} onChange={setBulk} onAdd={submit} onCancel={() => { setBulk(null); inputRef.current?.focus(); }} />}
@@ -796,6 +799,18 @@ function BoardCard({ t, showProject, now, drag, onOpen, act }: { t: Task; showPr
 // ---------- Shared task filter (My Day and project pages) ----------
 export interface TaskFilter { statuses: string[]; due: 'overdue' | 'today' | 'week' | null; projects: string[]; myDay: boolean }
 export const EMPTY_FILTER: TaskFilter = { statuses: [], due: null, projects: [], myDay: false };
+/** a page's filter that stays put (refresh, closing the app, other devices) until you clear it */
+export function useSavedFilter(key: string): [TaskFilter, (f: TaskFilter) => void] {
+  const st = useStore();
+  const raw = st.settings.savedFilters?.[key];
+  const value = useMemo<TaskFilter>(() => {
+    if (!raw) return EMPTY_FILTER;
+    const v = { ...EMPTY_FILTER, ...raw };
+    return { ...v, projects: v.projects.filter(id => st.projects.some(p => p.id === id && !p.archived)) };
+  }, [raw, st.projects]);
+  const set = useCallback((f: TaskFilter) => st.updateSettings(s => ({ savedFilters: { ...(s.savedFilters ?? {}), [key]: f } })), [st, key]);
+  return [value, set];
+}
 export const filterActive = (f: TaskFilter) => f.statuses.length > 0 || !!f.due || f.projects.length > 0 || f.myDay;
 export function applyTaskFilter(tasks: Task[], f: TaskFilter, s: Settings) {
   const today = todayISO(), week = isoDate(addDays(new Date(), 7));
@@ -839,7 +854,7 @@ export function FilterButton({ value, onChange, showProjects, showMyDay }: { val
     </>
   );
 }
-export function FilterChips({ value, onChange, shown, total }: { value: TaskFilter; onChange: (f: TaskFilter) => void; shown: number; total: number }) {
+export function FilterChips({ value, onChange, shown, total }: { value: TaskFilter; onChange: (f: TaskFilter) => void; shown?: number; total?: number }) {
   const st = useStore();
   if (!filterActive(value)) return null;
   return (
@@ -848,7 +863,7 @@ export function FilterChips({ value, onChange, shown, total }: { value: TaskFilt
       {value.due && <Chip sel icon="event" onRemove={() => onChange({ ...value, due: null })}>{value.due === 'week' ? 'Due this week' : value.due === 'today' ? 'Due today' : 'Overdue'}</Chip>}
       {value.projects.map(id => { const p = st.projectById(id); return p ? <Chip key={id} sel emoji={p.emoji} onRemove={() => onChange({ ...value, projects: value.projects.filter(x => x !== id) })}>{p.name}</Chip> : null; })}
       {value.myDay && <Chip sel icon="sunFill" onRemove={() => onChange({ ...value, myDay: false })}>In My Day</Chip>}
-      <span className="t-bs c-muted">{shown} of {total} tasks</span>
+      {total != null && <span className="t-bs c-muted">{shown} of {total} tasks</span>}
       <Btn kind="text" onClick={() => onChange(EMPTY_FILTER)}>Clear</Btn>
     </div>
   );

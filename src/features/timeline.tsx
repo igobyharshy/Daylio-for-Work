@@ -349,9 +349,12 @@ export function TimelineView() {
       document.body.classList.add('is-dragging');
       setGhost({ title, x: lx, y: ly });
       auto = window.setInterval(() => {
-        const sc = scrollRef.current, main = document.querySelector('.main') as HTMLElement | null;
+        // the page that scrolls (My Day, or the Alarm Journaling check-in when the timeline is open there)
+        const sc = scrollRef.current, main = pageScroller(wrapRef.current);
         if (sc) { const r = sc.getBoundingClientRect(); if (ly > r.top && ly < r.bottom) { if (lx > r.right - 40) sc.scrollLeft += 12; else if (lx < r.left + labelW + 30 && lx > r.left + labelW - 40) sc.scrollLeft -= 12; } }
-        if (main) { const r = main.getBoundingClientRect(); if (ly < r.top + 60) main.scrollTop -= 12; else if (ly > r.bottom - 60) main.scrollTop += 12; }
+        const vr = main === document.scrollingElement ? { top: 0, bottom: innerHeight } : main.getBoundingClientRect();
+        const edge = 72, speed = (d: number) => Math.round(4 + 14 * Math.min(1, Math.max(0, (edge - d) / edge)));
+        if (ly < vr.top + edge) main.scrollTop -= speed(ly - vr.top); else if (ly > vr.bottom - edge) main.scrollTop += speed(vr.bottom - ly);
         aim();
       }, 16);
     };
@@ -645,6 +648,15 @@ function BlockLane({ r, rowH, X, live, onDown, onMove, onUp, onOpen }: {
       </div>
     </div>
   );
+}
+
+/** the nearest box that scrolls up and down around `el` (the page, or the check-in overlay) */
+function pageScroller(el: HTMLElement | null): HTMLElement {
+  for (let n = el?.parentElement; n; n = n.parentElement) {
+    const o = getComputedStyle(n).overflowY;
+    if ((o === 'auto' || o === 'scroll') && n.scrollHeight > n.clientHeight + 1) return n;
+  }
+  return (document.scrollingElement as HTMLElement) ?? document.documentElement;
 }
 
 // ---------- add / edit an activity (lunch, a meeting, a break, travel…) ----------

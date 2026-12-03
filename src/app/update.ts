@@ -35,7 +35,7 @@ export function useAutoUpdate() {
 }
 
 /** newest desktop app (desktop/package.json version). Bump both together when the desktop shell changes. */
-export const LATEST_DESKTOP = '1.1.0';
+export const LATEST_DESKTOP = '1.2.0';
 const DESKTOP_DL = 'https://github.com/igobyharshy/Daylio-for-Work/releases/download/desktop/';
 const isNewerVersion = (a: string, b: string) => {
   const x = a.split('.').map(Number), y = b.split('.').map(Number);
@@ -53,7 +53,7 @@ export function useDesktopUpdateNudge(show: (msg: string, url: string) => void) 
     const key = 'ontrack-desktop-nudge-' + LATEST_DESKTOP;
     try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch { /* ignore */ }
     const file = /Mac/.test(navigator.platform) ? 'Ontrack.dmg' : /Linux/.test(navigator.platform) ? 'Ontrack.AppImage' : 'Ontrack-Setup.exe';
-    const t = setTimeout(() => show('A new version of the desktop app is ready (pop-out mini timer and more).', DESKTOP_DL + file), 4000);
+    const t = setTimeout(() => show('A new version of the desktop app is ready: it opens in your theme, with no white flash.', DESKTOP_DL + file), 4000);
     return () => clearTimeout(t);
   }, [show]);
 }

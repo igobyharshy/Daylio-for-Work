@@ -28,7 +28,12 @@ export function useIsMobile() {
 let lock: { release: () => Promise<void> } | null = null;
 export async function keepScreenOn(on: boolean) {
   try {
-    if (isNative) { await (on ? KeepAwake.keepAwake() : KeepAwake.allowSleep()); return; }
+    if (isNative) {
+      // our own flag too (android-11+): the alarm check-in used to clear the screen-on flag when it closed
+      import('./ijnative').then(m => m.IntervalAlarm.keepAwake({ on })).catch(() => { /* older app */ });
+      await (on ? KeepAwake.keepAwake() : KeepAwake.allowSleep());
+      return;
+    }
     const nav = navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } };
     if (on && nav.wakeLock && !lock) lock = await nav.wakeLock.request('screen');
     if (!on && lock) { await lock.release(); lock = null; }

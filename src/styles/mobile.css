@@ -530,7 +530,8 @@ body.is-dragging .board { scroll-snap-type: none; }
 @media (pointer: coarse) { html { touch-action: pan-x pan-y; } }
 
 @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
-  .lad-daynav { align-self: center; }
+  .lad-daynav { height: 40px; }
+  .lad-daynav-t { min-width: 72px; padding: 0 6px; }
 }
 
 @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
@@ -547,4 +548,24 @@ body.is-dragging .board { scroll-snap-type: none; }
   .tl-bar, .tl-bar .h { touch-action: pan-x pan-y; -webkit-touch-callout: none; }
   body.tl-holding .tl-bar, body.tl-holding .tl-scroll { touch-action: none; }
   .tl-bar .h { width: 18px; }
+}
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .ij-snzpill { bottom: calc(92px + var(--sab)); }
+}
+
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .paste-keys { display: none; }
+  .paste-in { height: 44px; font-size: 16px; }
+}
+
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .entry-sheet .field.entry-body textarea { min-height: 36vh; }
+  .jcal-day .row { flex-direction: column; align-items: center; gap: 2px; }
+  .jcal-day .row .grow { display: none; }
+  .jcal-count { min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; }
+}
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  /* sheets never slide sideways */
+  .dialog, .popover { overflow-x: hidden; overscroll-behavior: contain; }
+  .dialog { touch-action: pan-y; }
 }

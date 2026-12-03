@@ -173,6 +173,8 @@ export interface NotifPrefs {
 }
 
 export interface Settings {
+  /** task filters that stay until you clear them (My Day, Planner…), by page */
+  savedFilters?: Record<string, { statuses: string[]; due: 'overdue' | 'today' | 'week' | null; projects: string[]; myDay: boolean }>;
   /** task reflections: ask "what happened?" when a task runs over or finishes late (Settings → Journal). Default on. */
   reflections?: boolean;
   workStart: string; // HH:MM

@@ -17,11 +17,52 @@ import app.ontrack.harshy.interval.IntervalAlarmPlugin;
 public class MainActivity extends BridgeActivity {
     public static final String EXTRA_SLOT = "ij_slot";
 
+    private boolean keepAwake = false;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(IntervalAlarmPlugin.class);
+        // open in the theme you last used, before the web app has loaded (no white flash in dark mode)
+        startColors();
         super.onCreate(savedInstanceState);
+        applyStartColors();
         handleCheckin(getIntent());
+    }
+
+    private int startBg() {
+        android.content.SharedPreferences p = getSharedPreferences("ontrack_ui", MODE_PRIVATE);
+        boolean dark = p.contains("dark") ? p.getBoolean("dark", false)
+            : (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        try { return android.graphics.Color.parseColor(p.getString("bg", dark ? "#141218" : "#fef7ff")); }
+        catch (Exception e) { return dark ? 0xff141218 : 0xfffef7ff; }
+    }
+
+    private void startColors() {
+        int bg = startBg();
+        getWindow().getDecorView().setBackgroundColor(bg);
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(bg));
+    }
+
+    /** the window and the web view behind the page take the theme's background */
+    public void applyStartColors() {
+        int bg = startBg();
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(bg));
+        if (getBridge() != null && getBridge().getWebView() != null) getBridge().getWebView().setBackgroundColor(bg);
+        boolean dark = getSharedPreferences("ontrack_ui", MODE_PRIVATE).getBoolean("dark", false);
+        if (Build.VERSION.SDK_INT >= 23) {
+            View d = getWindow().getDecorView();
+            int f = d.getSystemUiVisibility();
+            d.setSystemUiVisibility(dark ? (f & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR) : (f | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR));
+        }
+        getWindow().setStatusBarColor(bg);
+        getWindow().setNavigationBarColor(bg);
+    }
+
+    /** Focus mode: keep the screen on while it's up */
+    public void setKeepAwake(boolean on) {
+        keepAwake = on;
+        if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else if (IJStore.pendingSlot(this) == 0) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     @Override
@@ -40,6 +81,14 @@ public class MainActivity extends BridgeActivity {
     /** opened for an Interval journal check-in: show over the lock screen and wake the screen */
     private void handleCheckin(Intent intent) {
         if (intent == null || !intent.hasExtra(EXTRA_SLOT)) return;
+        if (intent.getBooleanExtra(app.ontrack.harshy.interval.IJReceiver.EXTRA_NOW, false)) {
+            // tapped the snooze countdown: no need to wait, write it now (no ringing)
+            intent.removeExtra(app.ontrack.harshy.interval.IJReceiver.EXTRA_NOW);
+            app.ontrack.harshy.interval.IJScheduler.cancel(this, app.ontrack.harshy.interval.IJScheduler.RC_LATER);
+            app.ontrack.harshy.interval.IJReceiver.cancelSnooze(this);
+            String style = intent.getStringExtra("style");
+            IJStore.setPending(this, intent.getLongExtra(EXTRA_SLOT, System.currentTimeMillis()), "alarm".equals(style) ? "alarm" : "notify", intent.getBooleanExtra("strict", false), false);
+        }
         if (IJStore.pendingSlot(this) == 0) {
             // opened from an old notification after it was answered elsewhere: nothing to do
             return;
@@ -68,7 +117,7 @@ public class MainActivity extends BridgeActivity {
         } else {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
         }
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (!keepAwake) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         immersive(false);
     }
 

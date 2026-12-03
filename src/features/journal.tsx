@@ -88,7 +88,7 @@ export function EntryForm({ value, onChange, onBodyBlur, question, showWhen = tr
   const isToday = isoDate(new Date(value.whenAt)) === todayISO();
   return (
     <div className="col gap-12">
-      <Field multi rows={3} label={question ?? 'What’s on your mind?'} value={value.body} onChange={body => onChange({ body })} onBlur={onBodyBlur} autoFocus={autoFocus} bg={bodyBg} />
+      <Field multi rows={8} className="entry-body" label={question ?? 'What’s on your mind?'} value={value.body} onChange={body => onChange({ body })} onBlur={onBodyBlur} autoFocus={autoFocus} bg={bodyBg} />
       <div className="row gap-8" style={{ alignItems: 'flex-start' }}><Label>Tags</Label><div className="row gap-8 grow" style={{ flexWrap: 'wrap' }}><TagAdder value={value.tags} onChange={tags => onChange({ tags })} /></div></div>
       {showWhen && <div className="row gap-8"><Label>When</Label>
         <button className={cx('select-btn state', wa.isOpen && 'active')} style={{ height: 32 }} onClick={e => wa.open(e)}><Icon name="event" />{isToday ? 'Today' : fmtDayComma(value.whenAt)} · {fmtClock(value.whenAt)}<Icon name="chevDown" /></button>
@@ -430,9 +430,9 @@ function EntryRow({ e }: { e: Entry }) {
   const ui = useUI();
   const linked = e.taskIds.map(id => st.taskById(id)).filter(Boolean) as Task[];
   return (
-    <button className={cx('task-row state', ui.entryId === e.id && 'sel')} style={{ padding: '14px 12px 14px 20px', textAlign: 'left', alignItems: 'flex-start' }} onClick={() => ui.openEntry(e.id)}>
-      <span className="t-bs c-muted tnum" style={{ width: 64, flex: 'none', paddingTop: 4 }}>{fmtClock(e.whenAt)}</span>
-      <div className="text" style={{ gap: 6 }}>
+    <button className={cx('task-row state jl-row', ui.entryId === e.id && 'sel')} onClick={() => ui.openEntry(e.id)}>
+      <div className="text" style={{ gap: 4 }}>
+        <span className="t-bs c-muted tnum">{fmtClock(e.whenAt)}</span>
         <span className="t-bl" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{e.body}</span>
         <div className="meta" style={{ gap: 8 }}>
           {linked.length > 0 && <span className="m"><Icon name="subdir" />{linked[0].title}{linked.length > 1 ? ` +${linked.length - 1}` : ''}</span>}
@@ -481,14 +481,13 @@ function JournalCalendar({ month, setMonth, entries }: { month: Date; setMonth: 
           const future = iso > today;
           const c = st.checkinFor(iso);
           const shade = calT && c && !c.skipped ? trackerShade(calT, c.values[calT.id]) : null;
-          const dots = [...new Set(list.flatMap(e => e.tags))].slice(0, 4);
           return (
             <button key={iso} className={cx('jcal-day', !inM && 'out', future && 'future', ui.day?.iso === iso && 'sel')} disabled={future} onClick={() => ui.openDay({ iso })}
               aria-label={`${fmtDayLong(d)}: ${list.length} ${list.length === 1 ? 'entry' : 'entries'}`}>
               <span className="row" style={{ width: '100%' }}>
                 <span className={cx('jcal-num', iso === today && 'today')}>{d.getDate()}</span>
                 <span className="grow" />
-                {list.length > 0 && <span className="row gap-4">{dots.map(t => <span key={t} className="dot" style={{ background: tagDot(t) }} />)}{list.length > 2 && <span className="t-bs c-muted">{list.length}</span>}</span>}
+                {list.length > 0 && <span className="jcal-count tnum" aria-hidden>{list.length}</span>}
               </span>
               {list.slice(0, 2).map(e => <span key={e.id} className="t-bs jcal-line">{e.body}</span>)}
               {shade != null && <span className="jcal-shade" title={`${calT!.name}: ${fmtValue(calT!, c!.values[calT!.id])}`} style={{ background: `color-mix(in srgb, var(--primary) ${Math.round(15 + shade * 85)}%, var(--surface-lowest))` }} />}

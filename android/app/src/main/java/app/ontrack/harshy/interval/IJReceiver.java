@@ -29,6 +29,7 @@ public class IJReceiver extends BroadcastReceiver {
         if (!test) IJScheduler.reschedule(c);
         if (!test && !IJStore.enabled(c)) return;
 
+        cancelSnooze(c);
         boolean alarm = "alarm".equals(style);
         IJStore.setPending(c, slot, alarm ? "alarm" : "notify", alarm && strict, alarm);
         IntervalAlarmPlugin.emitPending(c);
@@ -44,6 +45,49 @@ public class IJReceiver extends BroadcastReceiver {
         } else {
             notifyCheckin(c, slot);
         }
+    }
+
+    // ---- snooze: a quiet notification counting down to the next ring; tap it to journal now ----
+    static final String CH_SNOOZE = "ij_snooze";
+    public static final int SNOOZE_ID = 4723;
+    public static final String EXTRA_NOW = "ij_now";
+
+    public static void notifySnooze(Context c, long slot, long at, String style, boolean strict) {
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH_SNOOZE) == null) {
+            NotificationChannel ch = new NotificationChannel(CH_SNOOZE, "Alarm Journaling snooze", NotificationManager.IMPORTANCE_LOW);
+            ch.setDescription("Counts down a snoozed check-in. Tap it to write now.");
+            ch.setShowBadge(false);
+            nm.createNotificationChannel(ch);
+        }
+        Intent now = new Intent(c, MainActivity.class)
+            .putExtra(MainActivity.EXTRA_SLOT, slot).putExtra(EXTRA_NOW, true)
+            .putExtra("style", style).putExtra("strict", strict)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        PendingIntent open = PendingIntent.getActivity(c, SNOOZE_ID, now, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        NotificationCompat.Builder b = new NotificationCompat.Builder(c, CH_SNOOZE)
+            .setSmallIcon(c.getApplicationInfo().icon)
+            .setContentTitle("Check-in snoozed")
+            .setContentText("Free sooner? Tap to write it now.")
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setWhen(at)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
+            .setChronometerCountDown(true)
+            .setTimeoutAfter(Math.max(1000L, at - System.currentTimeMillis() + 2000L))
+            .setContentIntent(open)
+            .addAction(0, "Write now", open);
+        try { nm.notify(SNOOZE_ID, b.build()); } catch (SecurityException ignored) { }
+    }
+
+    public static void cancelSnooze(Context c) {
+        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) nm.cancel(SNOOZE_ID);
     }
 
     static final String CH_LOUD = "ij_alarm_loud";

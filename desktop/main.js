@@ -1,6 +1,6 @@
 // Ontrack desktop: a window around the live Ontrack (https://beingontrack.vercel.app), like Notion's desktop app.
 // Same account, same data, and it updates itself with every web release. Built by .github/workflows/desktop.yml.
-const { app, BrowserWindow, Menu, shell, session } = require('electron');
+const { app, BrowserWindow, Menu, shell, session, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -18,16 +18,24 @@ if (!app.requestSingleInstanceLock()) app.quit();
 let win = null;
 const stateFile = () => path.join(app.getPath('userData'), 'window.json');
 const loadState = () => { try { return JSON.parse(fs.readFileSync(stateFile(), 'utf8')); } catch { return { width: 1280, height: 820 }; } };
+// the page's background (your theme) is remembered so the next start opens in it, not white
+let pageBg = loadState().bg;
 const saveState = () => {
   if (!win || win.isDestroyed()) return;
-  try { fs.writeFileSync(stateFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })); } catch { /* ignore */ }
+  try { fs.writeFileSync(stateFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized(), bg: pageBg })); } catch { /* ignore */ }
+};
+const readBg = async () => {
+  try {
+    const bg = (await win.webContents.executeJavaScript("getComputedStyle(document.documentElement).getPropertyValue('--surface').trim()")) || '';
+    if (/^#[0-9a-f]{6}$/i.test(bg) && bg !== pageBg) { pageBg = bg; win.setBackgroundColor(bg); saveState(); }
+  } catch { /* page not ready */ }
 };
 
 function createWindow() {
   const s = loadState();
   win = new BrowserWindow({
     x: s.x, y: s.y, width: s.width || 1280, height: s.height || 820, minWidth: 380, minHeight: 520,
-    title: 'Ontrack', backgroundColor: '#fffbfe', show: false, autoHideMenuBar: true,
+    title: 'Ontrack', backgroundColor: s.bg || (nativeTheme.shouldUseDarkColors ? '#141218' : '#fffbfe'), show: false, autoHideMenuBar: true,
     icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: { spellcheck: true, contextIsolation: true, sandbox: true },
   });
@@ -38,6 +46,9 @@ function createWindow() {
   const wc = win.webContents;
   wc.setUserAgent(wc.getUserAgent() + ' OntrackDesktop/' + app.getVersion());
   win.loadURL(HOME);
+  // keep the remembered background in step with the theme (checked after load and every half minute)
+  wc.on('did-finish-load', () => setTimeout(readBg, 2500));
+  setInterval(readBg, 30000);
   // test hook: save a screenshot after load, then quit (used by CI / local checks only)
   if (process.env.ONTRACK_SHOT) wc.once('did-finish-load', () => setTimeout(async () => {
     fs.writeFileSync(process.env.ONTRACK_SHOT, (await wc.capturePage()).toPNG());

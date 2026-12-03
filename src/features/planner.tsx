@@ -13,6 +13,7 @@ import { Glyph } from '../ui/Glyph';
 import { Icon } from '../ui/Icon';
 import { useIsMobile } from '../lib/native';
 import { useDragSort } from './dnd';
+import { FilterButton, FilterChips, applyTaskFilter, useSavedFilter, type TaskFilter } from './tasks';
 import { noTextPick, pickClick, useSelection } from './selection';
 import { useTaskActions } from './tasks';
 
@@ -83,19 +84,19 @@ function useDropPlan() {
 
 // ---------- page ----------
 export function PlannerPage() {
-  const st = useStore();
   const phone = useIsMobile();
   const [mode, setModeS] = useState<Mode>(() => (localStorage.getItem('ot-planner-mode') as Mode) || 'tasks');
   const [scale, setScaleS] = useState<Scale>(() => (localStorage.getItem('ot-planner-scale') as Scale) || 'week');
   const [anchor, setAnchor] = useState(todayISO());
-  const [focus, setFocus] = useState<string | null>(null); // project filter for tasks
+  // filter like My Day's (several projects, status, due), kept until you clear it
+  const [filter, setFilter] = useSavedFilter('planner');
+  const focus = filter.projects.length === 1 ? filter.projects[0] : null; // one project picked: new tasks go to it
   const setMode = (m: Mode) => { setModeS(m); try { localStorage.setItem('ot-planner-mode', m); } catch { /* ignore */ } };
   const setScale = (s: Scale) => { setScaleS(s); try { localStorage.setItem('ot-planner-scale', s); } catch { /* ignore */ } };
   const range = rangeOf(scale, anchor);
   const today = todayISO();
   const isNow = today >= range[0] && today <= range[1];
   const [trayOpen, setTrayOpen] = useState(false);
-  const projects = st.projects.filter(p => !p.archived && !p.isInbox);
   // scale and moving through time: beside the mode on a computer, a row of its own on a phone
   const nav = (
     <div className="pl-nav">
@@ -119,35 +120,30 @@ export function PlannerPage() {
           <Seg value={mode} onChange={setMode} items={phone
             ? [{ value: 'tasks', icon: 'checklist', tip: 'Tasks' }, { value: 'projects', icon: 'gantt', tip: 'Projects' }]
             : [{ value: 'tasks', label: 'Tasks', icon: 'checklist' }, { value: 'projects', label: 'Projects', icon: 'gantt' }]} />
+          {mode === 'tasks' && <FilterButton value={filter} onChange={setFilter} showProjects />}
           {!phone && nav}
         </div>
       </div>
       {phone && nav}
-
-      {mode === 'tasks' && (
-        <div className="row gap-6 pl-focus">
-          <Chip sel={!focus} onClick={() => setFocus(null)}>All projects</Chip>
-          {projects.map(p => <Chip key={p.id} emoji={p.emoji} sel={focus === p.id} onClick={() => setFocus(focus === p.id ? null : p.id)}>{p.name}</Chip>)}
-        </div>
-      )}
+      {mode === 'tasks' && <FilterChips value={filter} onChange={setFilter} />}
 
       {mode === 'tasks'
-        ? <TaskPlanner scale={scale} range={range} focus={focus} trayOpen={trayOpen} setTrayOpen={setTrayOpen} onZoom={(s, d) => { setScale(s); setAnchor(d); }} />
+        ? <TaskPlanner scale={scale} range={range} focus={focus} filter={filter} trayOpen={trayOpen} setTrayOpen={setTrayOpen} onZoom={(s, d) => { setScale(s); setAnchor(d); }} />
         : <ProjectPlanner scale={scale} range={range} />}
     </div>
   );
 }
 
 // ---------- tasks ----------
-function TaskPlanner({ scale, range, focus, trayOpen, setTrayOpen, onZoom }: {
-  scale: Scale; range: [string, string]; focus: string | null; trayOpen: boolean; setTrayOpen: (v: boolean) => void; onZoom: (s: Scale, day: string) => void;
+function TaskPlanner({ scale, range, focus, filter, trayOpen, setTrayOpen, onZoom }: {
+  scale: Scale; range: [string, string]; focus: string | null; filter: TaskFilter; trayOpen: boolean; setTrayOpen: (v: boolean) => void; onZoom: (s: Scale, day: string) => void;
 }) {
   const st = useStore();
   const phone = useIsMobile();
   const arch = useMemo(() => archivedIds(st.projects), [st.projects]);
   const drop = useDropPlan();
   const drag = useDragSort((_id, group, _b, ids) => ids.forEach(x => drop(x, group)));
-  const live = st.tasks.filter(t => isLive(t, arch) && (!focus || t.projectId === focus));
+  const live = applyTaskFilter(st.tasks.filter(t => isLive(t, arch)), filter, st.settings);
   const planned = live.filter(t => overlaps(t, range[0], range[1]));
   const unplanned = live.filter(t => !isDone(t) && !t.myDayDate);
   const tray = <Tray tasks={unplanned} drag={drag} focus={focus} onClose={phone ? () => setTrayOpen(false) : undefined} />;

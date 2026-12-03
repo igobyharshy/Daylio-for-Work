@@ -32,9 +32,13 @@ export function FocusTimer({ onClose }: { onClose: () => void }) {
   };
   useEffect(() => {
     keepScreenOn(true); hideSystemBars(true); wake();
+    // keep asking: coming back to the app, or an alarm check-in closing, must not let the screen sleep
+    const again = window.setInterval(() => keepScreenOn(true), 20000);
+    const vis = () => { if (document.visibilityState === 'visible') keepScreenOn(true); };
+    document.addEventListener('visibilitychange', vis);
     const fit = () => setSize(ringSize());
     window.addEventListener('resize', fit);
-    return () => { keepScreenOn(false); hideSystemBars(false); window.clearTimeout(timer.current); window.removeEventListener('resize', fit); };
+    return () => { window.clearInterval(again); document.removeEventListener('visibilitychange', vis); keepScreenOn(false); hideSystemBars(false); window.clearTimeout(timer.current); window.removeEventListener('resize', fit); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // nothing left to time (finished here or on another device): close shortly after
   useEffect(() => { if (!t) { const id = setTimeout(onClose, 2500); return () => clearTimeout(id); } }, [t, onClose]);

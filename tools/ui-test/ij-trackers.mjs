@@ -54,7 +54,7 @@ for (const phone of [false, true]) {
   await page.locator('input[placeholder="e.g. How proud are you of this hour?"]').fill('How proud are you of this hour?');
   prev = await page.locator('.trk-prev-head').innerText();
   expect(prev.includes('How proud are you'), k + ': question in preview');
-  expect(await page.locator('[role=radio][aria-checked=true]:has-text("Alarm Journaling check-ins")').count() === 1, k + ': new tracker from here defaults to alarm check-ins');
+  expect(await page.locator('[role=checkbox][aria-checked=true]:has-text("Alarm Journaling check-ins")').count() === 1, k + ': new tracker from here defaults to alarm check-ins');
   await page.screenshot({ path: out + k + '-2-editor.png', fullPage: true });
   await page.locator('.dlg-low .btn:has-text("Add tracker")').click(); await page.waitForTimeout(400);
   expect(await page.locator('.ijs-trk:has-text("Pride meter")').count() === 1, k + ': tracker listed in the alarm settings');

@@ -251,7 +251,7 @@ function Steps({ t }: { t: Task }) {
   const [bulk, setBulk] = useState<string[] | null>(null);
   const addRef = useRef<HTMLInputElement>(null);
   const add = () => {
-    if (bulk) { save([...t.steps, ...bulk.map(title => ({ id: uid(), title, done: false }))]); setBulk(null); setText(''); return; }
+    if (bulk) { const items = bulk.map(x => x.trim()).filter(Boolean); if (items.length) save([...t.steps, ...items.map(title => ({ id: uid(), title, done: false }))]); setBulk(null); setText(''); return; }
     if (!text.trim()) return; save([...t.steps, { id: uid(), title: text.trim(), done: false }]); setText('');
   };
   // paste a list: each line becomes a step
@@ -295,7 +295,11 @@ function Steps({ t }: { t: Task }) {
       <div className="step-add">
         <Icon name="add" />
         <input ref={addRef} className="inline-input t-bm" placeholder={bulk ? `Press Enter to add all ${bulk.length}` : t.steps.length ? 'Next step' : 'Add a step'} value={bulk ? '' : text} readOnly={!!bulk} onChange={e => setText(e.target.value)} aria-label="Add a step" enterKeyHint="done"
-          onKeyDown={e => { if (e.key === 'Enter') add(); if (e.key === 'Escape' && bulk) { e.stopPropagation(); setBulk(null); } }} onBlur={() => { if (!bulk) add(); }} />
+          onKeyDown={e => {
+            // Shift+Enter: several steps at once (what's typed becomes the first row)
+            if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); setBulk(b => [...(b ?? (text.trim() ? [text.trim()] : [])), '']); setText(''); return; }
+            if (e.key === 'Enter') add(); if (e.key === 'Escape' && bulk) { e.stopPropagation(); setBulk(null); }
+          }} onBlur={() => { if (!bulk) add(); }} />
       </div>
       {bulk && <PastedList items={bulk} noun={['step', 'steps']} onChange={setBulk} onAdd={add} onCancel={() => setBulk(null)} />}
       {menu && (() => { const s = t.steps.find(x => x.id === menu.id); if (!s) return null; return (

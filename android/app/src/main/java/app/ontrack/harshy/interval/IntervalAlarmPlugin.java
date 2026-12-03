@@ -99,7 +99,7 @@ public class IntervalAlarmPlugin extends Plugin {
         IJStore.clearPending(c);
         IJAlarmService.send(c, IJAlarmService.ACTION_FINISH);
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm != null) nm.cancel(IJReceiver.NOTIF_ID);
+        if (nm != null) { nm.cancel(IJReceiver.NOTIF_ID); nm.cancel(IJReceiver.SNOOZE_ID); }
         if (getActivity() instanceof MainActivity) getActivity().runOnUiThread(() -> ((MainActivity) getActivity()).releaseCheckinLock());
         call.resolve();
     }
@@ -115,7 +115,36 @@ public class IntervalAlarmPlugin extends Plugin {
         IJStore.clearPending(c);
         IJAlarmService.send(c, IJAlarmService.ACTION_FINISH);
         if (getActivity() instanceof MainActivity) getActivity().runOnUiThread(() -> ((MainActivity) getActivity()).releaseCheckinLock());
-        IJScheduler.once(c, System.currentTimeMillis() + min * 60_000L, IJScheduler.RC_LATER, slot > 0 ? slot : System.currentTimeMillis(), style, strict);
+        long at = System.currentTimeMillis() + min * 60_000L, s = slot > 0 ? slot : System.currentTimeMillis();
+        IJScheduler.once(c, at, IJScheduler.RC_LATER, s, style, strict);
+        IJReceiver.notifySnooze(c, s, at, style, strict);
+        JSObject r = new JSObject(); r.put("at", at);
+        call.resolve(r);
+    }
+
+    /** write a snoozed check-in now: drop the pending re-ring and its countdown notification */
+    @PluginMethod
+    public void cancelSnooze(PluginCall call) {
+        IJScheduler.cancel(getContext(), IJScheduler.RC_LATER);
+        IJReceiver.cancelSnooze(getContext());
+        call.resolve();
+    }
+
+    /** keep the screen on (Focus mode) */
+    @PluginMethod
+    public void keepAwake(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        if (getActivity() instanceof MainActivity) getActivity().runOnUiThread(() -> ((MainActivity) getActivity()).setKeepAwake(on));
+        call.resolve();
+    }
+
+    /** remember light/dark so the next cold start opens in it (no white flash) */
+    @PluginMethod
+    public void theme(PluginCall call) {
+        boolean dark = Boolean.TRUE.equals(call.getBoolean("dark", false));
+        String bg = call.getString("bg", dark ? "#141218" : "#fef7ff");
+        getContext().getSharedPreferences("ontrack_ui", Context.MODE_PRIVATE).edit().putBoolean("dark", dark).putString("bg", bg).apply();
+        if (getActivity() instanceof MainActivity) getActivity().runOnUiThread(() -> ((MainActivity) getActivity()).applyStartColors());
         call.resolve();
     }
 

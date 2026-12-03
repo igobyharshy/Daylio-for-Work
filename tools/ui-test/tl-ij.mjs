@@ -1,0 +1,42 @@
+// Alarm Journaling → Today's timeline on a phone: hold a "To plan" task, drag it up (the check-in scrolls), drop on a time.
+import { createRequire } from 'node:module';
+import { createMock } from './mock.mjs';
+const require = createRequire('/opt/npm-tools/node_modules/');
+const { chromium } = require('playwright');
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const problems = []; const expect = (c, m) => { if (!c) problems.push(m); };
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+const mock = createMock();
+await ctx.route(/supabase\.co\/(auth|rest)\//, r => mock.handle(r)); await ctx.route(/supabase\.co\/realtime/, r => r.abort());
+const page = await ctx.newPage(); page.on('pageerror', e => problems.push('page error: ' + e.message));
+await page.goto('http://localhost:4173/');
+await page.fill('input[name=email]', 'a@b.c'); await page.fill('input[name=password]', 'test-password');
+await page.click('button[type=submit]'); await page.waitForSelector('.content'); await page.waitForTimeout(700);
+await page.goto('http://localhost:4173/settings/experimental'); await page.waitForTimeout(400);
+await page.locator('[role=switch][aria-label="Alarm Journaling"]').first().click(); await page.waitForTimeout(300);
+await page.goto('http://localhost:4173/alarm-clock'); await page.waitForTimeout(500);
+await page.locator('.ijs-try .btn:has-text("Preview")').tap(); await page.waitForSelector('.ij');
+if (await page.locator('.ij-here').count()) await page.locator('.ij-here').tap();
+await page.locator('#ij-timeline .btn').tap(); await page.waitForTimeout(600);
+const cdp = await ctx.newCDPSession(page);
+const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y]) => ({ x, y })) });
+const chip = page.locator('.ij-tl .tl-chip').first();
+await chip.scrollIntoViewIfNeeded();
+const title = (await chip.locator('.t-bm').innerText()).trim();
+const b = await chip.boundingBox();
+const top0 = await page.evaluate(() => document.querySelector('.ij').scrollTop);
+// hold, move up to the top edge and wait there (auto-scroll), then onto the timeline
+await touch('touchStart', [[b.x + 120, b.y + b.height / 2]]); await page.waitForTimeout(520);
+for (let i = 1; i <= 12; i++) { await touch('touchMove', [[b.x + 120 + i * 5, b.y + b.height / 2 - (b.y + b.height / 2 - 40) * i / 12]]); await page.waitForTimeout(25); }
+await page.waitForTimeout(900);
+const top1 = await page.evaluate(() => document.querySelector('.ij').scrollTop);
+const body = await page.locator('.ij-tl .tl-body').boundingBox();
+await touch('touchMove', [[260, body.y + Math.min(40, body.height / 2)]]); await page.waitForTimeout(250);
+await page.screenshot({ path: 'tools/ui-test/shots/tlij-mid.png' });
+await touch('touchEnd', []); await page.waitForTimeout(500);
+expect(top1 < top0 || top0 === 0, `the check-in scrolled up while holding at the top (${top0} → ${top1})`);
+const planned = await page.locator(`.ij-tl .tl-row:has-text("${title.slice(0, 18)}") .tl-bar.plan`).count();
+expect(planned > 0, 'task dropped on the timeline inside the check-in');
+await page.screenshot({ path: 'tools/ui-test/shots/tlij-end.png' });
+console.log(problems.length ? 'PROBLEMS:\n' + problems.join('\n') : 'ALL OK', top0, top1);
+await browser.close();
