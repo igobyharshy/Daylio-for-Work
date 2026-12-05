@@ -25,6 +25,7 @@ for (const phone of [false, true]) {
     await tap('.dialog .btn:has-text("New area")');
     await page.locator('.dialog input').last().fill(name);
     await tap('.dialog .btn:has-text("Create area")');
+    await tap('.dialog .btn:has-text("Cancel")'); // the "Projects in …" picker that follows
   }
   expect(await page.locator('.area-row').count() === 2, k + ': two areas made');
   await page.screenshot({ path: out + k + '-1-areas.png' });

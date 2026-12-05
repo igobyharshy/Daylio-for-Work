@@ -11,7 +11,7 @@ import { fmtDayLong, isDone, isOverdue, todayISO } from '../lib/time';
 import { useMiniTimer } from './mini';
 import { SampleBanner } from './common';
 import { TimelineView } from './timeline';
-import { ViewTabs, useMyDayTab } from './views';
+import { ViewEmptyNote, ViewTabs, useMyDayTab } from './views';
 import { useIsMobile } from '../lib/native';
 import { useDragSort } from './dnd';
 import { GettingStarted } from './onboarding';
@@ -47,6 +47,7 @@ export function MyDayPage() {
       <GettingStarted />
       <SampleBanner />
       {view !== 'timeline' && <FilterChips value={filter} onChange={setFilter} shown={tasks.length} total={all.length} />}
+      <ViewEmptyNote view={tab.view} />
       <PlanLine test={tab.test} viewName={tab.view?.name} />
       {view === 'timeline' ? <TimelineView only={tab.view ? tab.test : undefined} /> : all.length === 0
         ? <div className="empty"><Icon name="sun" /><div className="t-tm" style={{ color: 'var(--on-surface)' }}>Plan your day</div><div className="t-bm" style={{ maxWidth: 320 }}>Add what you’ll do today, give it an estimate, then press ▶ and try to beat it.</div></div>
@@ -81,6 +82,7 @@ export function MyDayPage() {
         <div className="section-label">Now</div>
         {active ? <RunCard t={active} onPopOut={() => mini.open()} /> : <NothingRunning />}
       </div>
+      <ViewEmptyNote view={tab.view} />
       <PlanLine test={tab.test} viewName={tab.view?.name} />
 
       {view === 'timeline' ? <TimelineView only={tab.view ? tab.test : undefined} /> : all.length === 0

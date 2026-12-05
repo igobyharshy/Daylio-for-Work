@@ -8,7 +8,8 @@ import type { MyDayView, Settings, Task } from '../lib/types';
 import { Btn, Chip, Dialog, Field, IBtn, MenuList, Popover, cx, useAnchor } from '../ui/kit';
 import { Icon } from '../ui/Icon';
 import { useToast } from '../ui/Toast';
-import { AreaLabel, ManageAreasDialog, useAreas } from './areas';
+import { AreaLabel, AreaProjectsDialog, ManageAreasDialog, useAreas } from './areas';
+import { useDragSort } from './dnd';
 
 const KEY = 'ot-myday-tab';
 
@@ -40,6 +41,14 @@ export function ViewTabs({ tab }: { tab: ReturnType<typeof useMyDayTab> }) {
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const save = (views: MyDayView[], extra: Partial<Settings> = {}) => st.updateSettings({ myDayViews: views, ...extra });
   const views = tab.views;
+  // drag a tab sideways to reorder (long-press on touch); "All" stays first
+  const drag = useDragSort((id, _g, before) => {
+    const moving = views.find(v => v.id === id); if (!moving) return;
+    const rest = views.filter(v => v.id !== id);
+    const at = before ? rest.findIndex(v => v.id === before) : rest.length;
+    rest.splice(at < 0 ? rest.length : at, 0, moving);
+    save(rest);
+  });
   if (!views.length && !edit) {
     // no views yet: just a quiet way to make one
     return <div className="vtabs-empty"><Btn kind="text" icon="views" onClick={() => setEdit('new')}>Add a view</Btn></div>;
@@ -49,7 +58,7 @@ export function ViewTabs({ tab }: { tab: ReturnType<typeof useMyDayTab> }) {
   return (
     <>
       {views.length > 0 && (
-        <div className="vtabs" role="tablist" aria-label="My Day views">
+        <div className="vtabs" role="tablist" aria-label="My Day views" data-drop-group="vtabs" data-drop-grid>
           {!tab.allHidden && (
             <button role="tab" aria-selected={tab.activeId === 'all'} className={cx('vtab state', tab.activeId === 'all' && 'on')}
               onClick={e => tab.activeId === 'all' ? openMenu(e, 'all') : tab.setId('all')} onContextMenu={e => openMenu(e, 'all')}>
@@ -57,7 +66,7 @@ export function ViewTabs({ tab }: { tab: ReturnType<typeof useMyDayTab> }) {
             </button>
           )}
           {views.map(v => (
-            <button key={v.id} role="tab" aria-selected={tab.activeId === v.id} className={cx('vtab state', tab.activeId === v.id && 'on')}
+            <button key={v.id} {...drag(v.id)} data-drag-ok role="tab" aria-selected={tab.activeId === v.id} className={cx('vtab state', tab.activeId === v.id && 'on')}
               onClick={e => tab.activeId === v.id ? openMenu(e, v.id) : tab.setId(v.id)} onContextMenu={e => openMenu(e, v.id)}>
               <span className="ellipsis">{v.name}</span>{tab.activeId === v.id && <Icon name="chevDown" size={16} />}
             </button>
@@ -73,8 +82,6 @@ export function ViewTabs({ tab }: { tab: ReturnType<typeof useMyDayTab> }) {
           ] : [
             { label: cur?.name ?? 'View' },
             { t: 'Edit view…', ic: 'edit' as const, keepOpen: true, onClick: () => { ma.close(); if (cur) setEdit(cur); } },
-            { t: 'Move left', ic: 'chevLeft' as const, disabled: views[0]?.id === menuFor, onClick: () => { const i = views.findIndex(v => v.id === menuFor); const l = [...views]; [l[i - 1], l[i]] = [l[i], l[i - 1]]; save(l); } },
-            { t: 'Move right', ic: 'chevRight' as const, disabled: views[views.length - 1]?.id === menuFor, onClick: () => { const i = views.findIndex(v => v.id === menuFor); const l = [...views]; [l[i + 1], l[i]] = [l[i], l[i + 1]]; save(l); } },
             ...(tab.allHidden ? [{ t: 'Show “All” again', ic: 'eye' as const, onClick: () => st.updateSettings({ myDayAllHidden: false }) }] : []),
             { divider: true },
             { t: 'Delete view', ic: 'trash' as const, danger: true, onClick: () => {
@@ -106,7 +113,9 @@ function ViewDialog({ initial, onClose, onSave }: { initial?: MyDayView; onClose
   const projects = st.projects.filter(p => !p.archived);
   const toggle = (k: 'areas' | 'projects', id: string) => setV(x => ({ ...x, [k]: x[k].includes(id) ? x[k].filter(y => y !== id) : [...x[k], id] }));
   const viaArea = (pid: string) => v.areas.includes(ar.map[pid] ?? '');
-  const groups = [...ar.areas.map(a => ({ a, list: projects.filter(p => !p.isInbox && ar.map[p.id] === a.id) })), { a: undefined, list: projects.filter(p => p.isInbox || !ar.areas.some(a => a.id === ar.map[p.id])) }].filter(g => g.list.length);
+  const groups = [...ar.areas.map(a => ({ a, list: projects.filter(p => !p.isInbox && ar.map[p.id] === a.id) })), { a: undefined, list: projects.filter(p => p.isInbox || !ar.areas.some(a => a.id === ar.map[p.id])) }].filter(g => g.list.length || (g.a && v.areas.includes(g.a.id)));
+  const [fill, setFill] = useState<string | null>(null);
+  const fillArea = ar.areas.find(a => a.id === fill);
   const ok = v.name.trim() && (v.areas.length || v.projects.length);
   return (
     <Dialog onClose={onClose} width={560} label={initial ? 'Edit view' : 'New view'} className="view-dialog">
@@ -128,6 +137,7 @@ function ViewDialog({ initial, onClose, onSave }: { initial?: MyDayView; onClose
             <div key={g.a?.id ?? 'none'} className="col gap-6">
               {ar.areas.length > 0 && <span className="t-bs c-muted"><AreaLabel a={g.a} muted={!g.a} /></span>}
               <div className="row gap-8" style={{ flexWrap: 'wrap' }}>
+                {!g.list.length && g.a && <span className="row gap-8 t-bs c-muted">No projects in this area yet<Btn kind="text" icon="add" onClick={() => setFill(g.a!.id)}>Add projects</Btn></span>}
                 {g.list.map(p => <Chip key={p.id} emoji={p.emoji} sel={v.projects.includes(p.id) || viaArea(p.id)} className={viaArea(p.id) ? 'via-area' : undefined} title={viaArea(p.id) ? 'In because its area is picked' : undefined} onClick={() => { if (!viaArea(p.id)) toggle('projects', p.id); }}>{p.name}</Chip>)}
               </div>
             </div>
@@ -137,6 +147,30 @@ function ViewDialog({ initial, onClose, onSave }: { initial?: MyDayView; onClose
       <div className="dialog-actions"><span className="t-bs c-muted">{!v.name.trim() ? 'Give it a name.' : !(v.areas.length || v.projects.length) ? 'Pick at least one area or project.' : ''}</span><span className="spacer" />
         <Btn kind="text" onClick={onClose}>Cancel</Btn><Btn disabled={!ok} onClick={() => onSave({ ...v, name: v.name.trim() })}>{initial ? 'Save' : 'Add view'}</Btn></div>
       {manage && <ManageAreasDialog onClose={() => setManage(false)} />}
+      {fillArea && <AreaProjectsDialog area={fillArea} onClose={() => setFill(null)} />}
     </Dialog>
+  );
+}
+
+/** a view made of areas that have no projects yet shows nothing (not even "Plan"). Say so, and let you fill it. */
+export function ViewEmptyNote({ view }: { view?: MyDayView }) {
+  const st = useStore();
+  const ar = useAreas();
+  const [pick, setPick] = useState<string | null>(null);
+  if (!view) return null;
+  const live = st.projects.filter(p => !p.archived);
+  const hasAny = view.projects.some(id => live.some(p => p.id === id)) || live.some(p => view.areas.includes(ar.map[p.id] ?? ''));
+  if (hasAny) return null;
+  const empty = ar.areas.filter(a => view.areas.includes(a.id));
+  const area = ar.areas.find(a => a.id === pick);
+  return (
+    <div className="plan-line view-note">
+      <Icon name="category" />
+      <span className="t-bm grow">{empty.length
+        ? `${empty.map(a => a.name).join(' and ')} ${empty.length === 1 ? 'has' : 'have'} no projects yet, so “${view.name}” is empty.`
+        : `“${view.name}” has no projects.`}</span>
+      {empty.map(a => <Btn key={a.id} kind="tonal" icon="add" onClick={() => setPick(a.id)}>{empty.length === 1 ? 'Add projects' : a.name}</Btn>)}
+      {area && <AreaProjectsDialog area={area} onClose={() => setPick(null)} />}
+    </div>
   );
 }

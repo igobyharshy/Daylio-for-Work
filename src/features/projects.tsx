@@ -120,8 +120,10 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
   const [status, setStatus] = useState('Not started');
   const [dates, setDates] = useState<Pick<Project, 'startDate' | 'dueDate' | 'dueTime'>>({ startDate: null, dueDate: null, dueTime: null });
   const [tags, setTags] = useState<string[]>(st.settings.projectDefaultTags);
-  const ea = useAnchor(), ca = useAnchor(), sa = useAnchor(), da = useAnchor();
-  const create = () => { if (!name.trim()) return; const p = st.addProject({ name: name.trim(), emoji, cover, status, tags, ...dates }); onClose(); nav(`/projects/${p.id}`); };
+  const ar = useAreas();
+  const [area, setAreaId] = useState<string | null>(null);
+  const ea = useAnchor(), ca = useAnchor(), sa = useAnchor(), da = useAnchor(), aa = useAnchor();
+  const create = () => { if (!name.trim()) return; const p = st.addProject({ name: name.trim(), emoji, cover, status, tags, ...dates }); if (area) ar.setArea(p.id, area); onClose(); nav(`/projects/${p.id}`); };
   return (
     <Dialog onClose={onClose} width={560} className="" label="New project">
       <div style={{ margin: -24, marginBottom: 0, position: 'relative' }}>
@@ -138,6 +140,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
       <input className="inline-input t-hm" placeholder="Project name" value={name} onChange={e => setName(e.target.value)} autoFocus aria-label="Project name" onKeyDown={e => { if (e.key === 'Enter') create(); }} />
       <div className="col">
         <div className="prop-row"><span className="k"><Icon name="flag" />Status</span><div className="v"><Pill name={status} tone={statusTone(status, st.settings.projectStatuses)} menu onClick={e => sa.open(e)} /></div></div>
+        <div className="prop-row"><span className="k"><Icon name="category" />Area</span><div className="v"><button className={cx('area-btn state t-ls', !area && 'none')} onClick={e => aa.open(e)}><AreaLabel a={ar.areas.find(a => a.id === area)} /><Icon name="chevDown" size={16} /></button></div></div>
         <div className="prop-row"><span className="k"><Icon name="event" />Dates</span><div className="v">{datesText(dates) ? <button className="select-btn state" onClick={e => da.open(e)}><Icon name="event" />{datesText(dates, true)}</button> : <Btn kind="text" icon="add" onClick={e => da.open(e as any)}>Add dates</Btn>}</div></div>
         <div className="prop-row" style={{ alignItems: 'flex-start', paddingTop: 8 }}><span className="k" style={{ minHeight: 32 }}><Icon name="tag" />Tags</span><div className="v col" style={{ alignItems: 'flex-start' }}><div className="row gap-8" style={{ flexWrap: 'wrap' }}><TagsEditor value={tags} onChange={setTags} /></div>{st.settings.projectDefaultTags.length > 0 && <span className="t-bs c-muted">“{st.settings.projectDefaultTags.join('”, “')}” comes from Settings → Default tags</span>}</div></div>
       </div>
@@ -146,6 +149,15 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
       {ca.isOpen && <CoverPicker anchor={ca.el} onClose={ca.close} onPick={setCover} value={cover} />}
       {sa.isOpen && <StatusMenu anchor={sa.el} onClose={sa.close} value={status} onPick={setStatus} />}
       {da.isOpen && <DatesPopover anchor={da.el} onClose={da.close} value={dates} onSave={setDates} placement="right" />}
+      {aa.isOpen && (
+        <Popover anchor={aa.el} onClose={aa.close} placement="below-start">
+          <MenuList width={260} onClose={aa.close} items={[
+            ...ar.areas.map(a => ({ t: a.name, emoji: a.emoji, ic: a.emoji ? undefined : 'category' as const, sel: area === a.id, onClick: () => setAreaId(a.id) })),
+            { t: 'No area', ic: 'close' as const, sel: !area, onClick: () => setAreaId(null) },
+            ...(ar.areas.length ? [] : [{ divider: true }, { t: 'Make areas in Projects → Areas', disabled: true }]),
+          ]} />
+        </Popover>
+      )}
     </Dialog>
   );
 }

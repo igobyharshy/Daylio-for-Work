@@ -9,6 +9,7 @@ import { Glyph } from '../ui/Glyph';
 import { Icon } from '../ui/Icon';
 import { useToast } from '../ui/Toast';
 import { EmojiPicker } from './projects';
+import { useDragSort } from './dnd';
 
 export function useAreas() {
   const st = useStore();
@@ -32,13 +33,23 @@ export function useAreas() {
     for (const k of Object.keys(m)) if (m[k] === id) delete m[k];
     return { areas: (s.areas ?? []).filter(a => a.id !== id), projectAreas: m, myDayViews: (s.myDayViews ?? []).map(v => ({ ...v, areas: v.areas.filter(x => x !== id) })) };
   });
-  const move = (id: string, dir: -1 | 1) => st.updateSettings(s => {
-    const l = [...(s.areas ?? [])], i = l.findIndex(a => a.id === id), j = i + dir;
-    if (i < 0 || j < 0 || j >= l.length) return {};
-    [l[i], l[j]] = [l[j], l[i]];
-    return { areas: l };
+  /** drag-to-reorder: put an area before another one (null = at the end) */
+  const moveBefore = (id: string, before: string | null) => st.updateSettings(s => {
+    const l = [...(s.areas ?? [])], moving = l.find(a => a.id === id);
+    if (!moving) return {};
+    const rest = l.filter(a => a.id !== id);
+    const at = before ? rest.findIndex(a => a.id === before) : rest.length;
+    rest.splice(at < 0 ? rest.length : at, 0, moving);
+    return { areas: rest };
   });
-  return { areas, map, areaOf, setArea, add, update, remove, move };
+  /** which projects sit in an area, set all at once */
+  const setProjects = (areaId: string, ids: string[]) => st.updateSettings(s => {
+    const m = { ...(s.projectAreas ?? {}) };
+    for (const k of Object.keys(m)) if (m[k] === areaId && !ids.includes(k)) delete m[k];
+    for (const k of ids) m[k] = areaId;
+    return { projectAreas: m };
+  });
+  return { areas, map, areaOf, setArea, add, update, remove, moveBefore, setProjects };
 }
 
 /** an area's label: its emoji (or a generic icon) and name */
@@ -104,32 +115,74 @@ export function AreaDialog({ initial, onClose, onSave }: { initial?: Area; onClo
   );
 }
 
-/** rename, reorder and remove areas (projects in a removed area keep going, with no area) */
+/** rename, reorder (drag the handle) and remove areas, and pick which projects sit in each.
+ *  Projects in a removed area keep going, with no area. */
 export function ManageAreasDialog({ onClose }: { onClose: () => void }) {
   const ar = useAreas();
   const st = useStore();
   const [edit, setEdit] = useState<Area | 'new' | null>(null);
-  const count = (id: string) => st.projects.filter(p => !p.archived && ar.map[p.id] === id).length;
+  const [pick, setPick] = useState<Area | null>(null);
+  const drag = useDragSort((id, _g, before) => ar.moveBefore(id, before));
+  const inArea = (id: string) => st.projects.filter(p => !p.archived && !p.isInbox && ar.map[p.id] === id);
   return (
     <Dialog onClose={onClose} width={480} label="Areas">
       <span className="t-hs">Areas</span>
-      <span className="t-bm c-muted">The parts of your life. Put each project in one, then group Projects and make My Day views by area.</span>
-      <div className="col area-list">
-        {ar.areas.map((a, i) => (
-          <div key={a.id} className="row gap-8 area-row">
-            <AreaLabel a={a} />
-            <span className="t-bs c-muted grow">{count(a.id)} {count(a.id) === 1 ? 'project' : 'projects'}</span>
-            <IBtn sm icon="arrowUp" label="Move up" disabled={i === 0} onClick={() => ar.move(a.id, -1)} />
-            <IBtn sm icon="arrowDown" label="Move down" disabled={i === ar.areas.length - 1} onClick={() => ar.move(a.id, 1)} />
-            <IBtn sm icon="edit" label={`Rename ${a.name}`} onClick={() => setEdit(a)} />
-            <IBtn sm icon="trash" label={`Remove ${a.name}`} onClick={() => ar.remove(a.id)} />
-          </div>
-        ))}
+      <span className="t-bm c-muted">The parts of your life. Put projects in each one, then group Projects and make My Day views by area. Drag to reorder.</span>
+      <div className="col area-list" data-drop-group="areas">
+        {ar.areas.map(a => {
+          const ps = inArea(a.id);
+          return (
+            <div key={a.id} className="row gap-8 area-row" {...drag(a.id)}>
+              <span className="area-handle" data-drag-handle aria-label={`Drag to reorder ${a.name}`}><Icon name="drag" size={20} /></span>
+              <span className="col grow" style={{ minWidth: 0 }}>
+                <span className="t-bl"><AreaLabel a={a} /></span>
+                <button className={cx('area-count state t-bs', !ps.length && 'none')} onClick={() => setPick(a)}>
+                  {ps.length ? <span className="ellipsis">{ps.map(p => p.name).join(', ')}</span> : <span>No projects yet · Add projects</span>}
+                </button>
+              </span>
+              <IBtn sm icon="folder" label={`Projects in ${a.name}`} onClick={() => setPick(a)} />
+              <IBtn sm icon="edit" label={`Rename ${a.name}`} onClick={() => setEdit(a)} />
+              <IBtn sm icon="trash" label={`Remove ${a.name}`} onClick={() => ar.remove(a.id)} />
+            </div>
+          );
+        })}
         {!ar.areas.length && <span className="t-bm c-muted" style={{ padding: '8px 0' }}>No areas yet.</span>}
       </div>
       <div className="dialog-actions"><Btn kind="tonal" icon="add" onClick={() => setEdit('new')}>New area</Btn><span className="spacer" /><Btn onClick={onClose}>Done</Btn></div>
       {edit && <AreaDialog initial={edit === 'new' ? undefined : edit} onClose={() => setEdit(null)}
-        onSave={(name, emoji) => { if (edit === 'new') ar.add(name, emoji); else ar.update(edit.id, { name: name.trim(), emoji }); setEdit(null); }} />}
+        onSave={(name, emoji) => { if (edit === 'new') { const a = ar.add(name, emoji); setEdit(null); setPick(a); } else { ar.update(edit.id, { name: name.trim(), emoji }); setEdit(null); } }} />}
+      {pick && <AreaProjectsDialog area={pick} onClose={() => setPick(null)} />}
+    </Dialog>
+  );
+}
+
+/** tick the projects that belong in an area. A project sits in one area, so ticking one from another area moves it. */
+export function AreaProjectsDialog({ area, onClose }: { area: Area; onClose: () => void }) {
+  const ar = useAreas();
+  const st = useStore();
+  const projects = st.projects.filter(p => !p.archived && !p.isInbox);
+  const [sel, setSel] = useState<string[]>(() => projects.filter(p => ar.map[p.id] === area.id).map(p => p.id));
+  const toggle = (id: string) => setSel(l => (l.includes(id) ? l.filter(x => x !== id) : [...l, id]));
+  return (
+    <Dialog onClose={onClose} width={440} label={`Projects in ${area.name}`}>
+      <span className="t-hs">Projects in {area.name}</span>
+      <span className="t-bm c-muted">Tick the projects that belong here. A project sits in one area, so ticking one from another area moves it.</span>
+      <div className="col area-pick">
+        {projects.map(p => {
+          const other = ar.areaOf(p.id);
+          const on = sel.includes(p.id);
+          return (
+            <button key={p.id} className={cx('row gap-12 area-pick-row state', on && 'on')} onClick={() => toggle(p.id)} aria-pressed={on}>
+              <Icon name={on ? 'checkBox' : 'checkBoxOff'} className="area-pick-box" />
+              <Glyph v={p.emoji} />
+              <span className="t-bl grow ellipsis" style={{ textAlign: 'left' }}>{p.name}</span>
+              {other && other.id !== area.id && <span className="t-bs c-muted ellipsis" style={{ maxWidth: 140 }}>{on ? 'moves from' : 'in'} {other.name}</span>}
+            </button>
+          );
+        })}
+        {!projects.length && <span className="t-bm c-muted" style={{ padding: '8px 0' }}>No projects yet.</span>}
+      </div>
+      <div className="dialog-actions"><span className="t-bs c-muted">{sel.length} picked</span><span className="spacer" /><Btn kind="text" onClick={onClose}>Cancel</Btn><Btn onClick={() => { ar.setProjects(area.id, sel); onClose(); }}>Save</Btn></div>
     </Dialog>
   );
 }
