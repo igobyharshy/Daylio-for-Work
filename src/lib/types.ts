@@ -172,9 +172,20 @@ export interface NotifPrefs {
   quietOutsideWorkDay: boolean;
 }
 
+export interface Area { id: string; name: string; emoji?: string }
+export interface MyDayView { id: string; name: string; areas: string[]; projects: string[] }
+
 export interface Settings {
+  /** areas of life (PARA): each project can belong to one. Kept in settings, no table needed. */
+  areas?: Area[];
+  /** project id → area id */
+  projectAreas?: Record<string, string>;
+  /** My Day views (tabs, like Notion's): each shows only some areas and/or projects. "All" is built in. */
+  myDayViews?: MyDayView[];
+  /** hide the built-in "All" tab (it can't be deleted) */
+  myDayAllHidden?: boolean;
   /** task filters that stay until you clear them (My Day, Planner…), by page */
-  savedFilters?: Record<string, { statuses: string[]; due: 'overdue' | 'today' | 'week' | null; projects: string[]; myDay: boolean }>;
+  savedFilters?: Record<string, { statuses: string[]; due: 'overdue' | 'today' | 'week' | null; projects: string[]; myDay: boolean; areas?: string[] }>;
   /** task reflections: ask "what happened?" when a task runs over or finishes late (Settings → Journal). Default on. */
   reflections?: boolean;
   workStart: string; // HH:MM
@@ -261,7 +272,10 @@ export interface IntervalJournal {
   /** trackers asked at every check-in (ids) */
   trackers: string[];
   /** can't save until every tracker above has a value */
+  /** old all-or-nothing switch; used only while requiredTrackers is unset */
   trackersRequired: boolean;
+  /** which of the method's trackers must be answered (like each question's Required) */
+  requiredTrackers?: string[];
   /** also show the (silent) check-in on computers and the web. The phone app is the one that rings. */
   computer: boolean;
   /** written by the phone app so other devices can say whether the alarm is set (not a setting) */

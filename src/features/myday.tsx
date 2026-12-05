@@ -4,13 +4,14 @@ import { useStore } from '../lib/store';
 import { useUI } from '../app/ui';
 import { Icon, type IconName } from '../ui/Icon';
 import { Btn, IBtn, Popover, Seg, Switch, cx, useAnchor } from '../ui/kit';
-import { AddTaskBar, FilterButton, FilterChips, NothingRunning, ProjectLabel, RunCard, TaskBoard, TaskGroups, applyTaskFilter, EMPTY_FILTER, DueText, toneDot, useSavedFilter, type TaskFilter } from './tasks';
-import { activeTask, archivedIds, hiddenTasks, isLive, myDayTasks, shownInMyDay } from '../lib/select';
-import { CORE_STATUSES, rowFields, type RowField, type RowFieldPref } from '../lib/types';
+import { AddTaskBar, FilterButton, FilterChips, filterActive, NothingRunning, ProjectLabel, RunCard, TaskBoard, TaskGroups, applyTaskFilter, DueText, toneDot, useSavedFilter, type TaskFilter } from './tasks';
+import { activeTask, archivedIds, hiddenTasks, inMyDay, isLive, myDayTasks, shownInMyDay } from '../lib/select';
+import { CORE_STATUSES, rowFields, type RowField, type RowFieldPref, type Task } from '../lib/types';
 import { fmtDayLong, isDone, isOverdue, todayISO } from '../lib/time';
 import { useMiniTimer } from './mini';
 import { SampleBanner } from './common';
 import { TimelineView } from './timeline';
+import { ViewTabs, useMyDayTab } from './views';
 import { useIsMobile } from '../lib/native';
 import { useDragSort } from './dnd';
 import { GettingStarted } from './onboarding';
@@ -20,7 +21,12 @@ export function MyDayPage() {
   const mini = useMiniTimer();
   const [filter, setFilter] = useSavedFilter('myDay'); // stays until you clear it
   const view = st.settings.myDayView;
-  const all = myDayTasks(st.tasks, st.projects);
+  // the My Day view (tab) you're on: All, or one made of some areas/projects
+  const tab = useMyDayTab();
+  const all = myDayTasks(st.tasks, st.projects).filter(tab.test);
+  // new tasks in a view go to its first project, so they don't vanish from the view you added them in
+  const viewProject = tab.view ? (tab.view.projects.find(id => st.projects.some(p => p.id === id && !p.archived))
+    ?? st.projects.find(p => !p.archived && !p.isInbox && tab.view!.areas.includes(st.settings.projectAreas?.[p.id] ?? ''))?.id) : undefined;
   const tasks = applyTaskFilter(all, filter, st.settings);
   const active = activeTask(st.tasks, st.projects);
   const left = all.filter(t => !isDone(t)).length, done = all.length - left;
@@ -36,12 +42,13 @@ export function MyDayPage() {
         <div className="title"><span className="t-hl">My Day</span><span className="t-bm c-muted">{fmtDayShortish()} · {left ? `${left} to do` : 'all done'}{done ? ` · ${done} done` : ''}</span></div>
         <div className="actions"><IBtn icon="tune" label="View and filter" tip={false} kind={va.isOpen || filterOn(filter) ? 'selected' : 'standard'} onClick={e => va.open(e)} /></div>
       </div>
+      <ViewTabs tab={tab} />
       {active && <RunCard t={active} onPopOut={() => mini.open()} />}
       <GettingStarted />
       <SampleBanner />
       {view !== 'timeline' && <FilterChips value={filter} onChange={setFilter} shown={tasks.length} total={all.length} />}
-      <PlanLine />
-      {view === 'timeline' ? <TimelineView /> : all.length === 0
+      <PlanLine test={tab.test} viewName={tab.view?.name} />
+      {view === 'timeline' ? <TimelineView only={tab.view ? tab.test : undefined} /> : all.length === 0
         ? <div className="empty"><Icon name="sun" /><div className="t-tm" style={{ color: 'var(--on-surface)' }}>Plan your day</div><div className="t-bm" style={{ maxWidth: 320 }}>Add what you’ll do today, give it an estimate, then press ▶ and try to beat it.</div></div>
         : view === 'board' ? <TaskBoard tasks={tasks} myDay /> : <TaskGroups tasks={tasks} carry scope="myday" myDay />}
       {hidden.length > 0 && (
@@ -51,7 +58,7 @@ export function MyDayPage() {
       )}
       {va.isOpen && <ViewOptions anchor={va.el} onClose={va.close} showRows={view !== 'timeline'} phoneView={{ view, filter, setFilter }} />}
       <div className="grow" />
-      <div className="bottom-bar"><AddTaskBar /></div>
+      <div className="bottom-bar"><AddTaskBar key={tab.activeId} projectId={viewProject} /></div>
     </>
   );
 
@@ -65,6 +72,7 @@ export function MyDayPage() {
           <Seg value={view} onChange={v => st.updateSettings({ myDayView: v })} items={[{ value: 'list', icon: 'list', tip: 'List' }, { value: 'board', icon: 'board', tip: 'Board' }, { value: 'timeline', icon: 'timeline', tip: 'Timeline' }]} />
         </div>
       </div>
+      <ViewTabs tab={tab} />
       <GettingStarted />
       <SampleBanner />
       {view !== 'timeline' && <FilterChips value={filter} onChange={setFilter} shown={tasks.length} total={all.length} />}
@@ -73,9 +81,9 @@ export function MyDayPage() {
         <div className="section-label">Now</div>
         {active ? <RunCard t={active} onPopOut={() => mini.open()} /> : <NothingRunning />}
       </div>
-      <PlanLine />
+      <PlanLine test={tab.test} viewName={tab.view?.name} />
 
-      {view === 'timeline' ? <TimelineView /> : all.length === 0
+      {view === 'timeline' ? <TimelineView only={tab.view ? tab.test : undefined} /> : all.length === 0
         ? <div className="empty"><Icon name="sun" /><div className="t-tm" style={{ color: 'var(--on-surface)' }}>Plan your day</div><div className="t-bm" style={{ maxWidth: 420 }}>Add what you’ll do today. Give each task an estimate, then press ▶ and try to beat it.</div></div>
         : view === 'board' ? <TaskBoard tasks={tasks} myDay /> : <TaskGroups tasks={tasks} carry scope="myday" myDay />}
       {hidden.length > 0 && (
@@ -87,7 +95,7 @@ export function MyDayPage() {
       )}
       {va.isOpen && <ViewOptions anchor={va.el} onClose={va.close} showRows={view === 'list'} />}
       <div className="grow" />
-      <div className="bottom-bar"><AddTaskBar /></div>
+      <div className="bottom-bar"><AddTaskBar key={tab.activeId} projectId={viewProject} /></div>
     </>
   );
 }
@@ -155,37 +163,48 @@ function ViewOptions({ anchor, onClose, showRows, phoneView }: { anchor: HTMLEle
   );
 }
 
-/** "3 tasks are due today or overdue but not on My Day · Plan" */
-function PlanLine() {
+/** My Day starts clean each morning. "Plan" offers what's left from earlier days plus what's due or overdue,
+ *  only from the view you're on. */
+function PlanLine({ test, viewName }: { test: (t: Task) => boolean; viewName?: string }) {
   const st = useStore();
   const ui = useUI();
   const a = useAnchor();
   const today = todayISO();
   const phone = useIsMobile();
   const arch = useMemo(() => archivedIds(st.projects), [st.projects]);
-  const list = st.tasks.filter(t => !isDone(t) && isLive(t, arch) && !(t.myDayDate && t.myDayDate <= today) && t.dueDate && t.dueDate <= today)
-    .sort((x, y) => (x.dueDate ?? '').localeCompare(y.dueDate ?? ''));
+  const open = st.tasks.filter(t => !isDone(t) && isLive(t, arch) && !inMyDay(t, today) && !(t.runStartedAt) && test(t));
+  const left = open.filter(t => t.myDayDate && t.myDayDate < today).sort((x, y) => (y.myDayDate ?? '').localeCompare(x.myDayDate ?? ''));
+  const due = open.filter(t => !left.includes(t) && t.dueDate && t.dueDate <= today).sort((x, y) => (x.dueDate ?? '').localeCompare(y.dueDate ?? ''));
+  const list = [...left, ...due];
   if (!list.length) return null;
   const overdue = list.filter(t => isOverdue(t, st.settings)).length;
   const add = (ids: string[]) => ids.forEach(id => st.updateTask(id, { myDayDate: today }));
+  const where = viewName ? ` in ${viewName}` : '';
+  const text = phone
+    ? `${list.length} ${list.length === 1 ? 'task' : 'tasks'} to plan${where}${overdue ? ` · ${overdue} overdue` : ''}`
+    : `${list.length} ${list.length === 1 ? 'task' : 'tasks'} to plan${where}: ${[left.length ? `${left.length} left from before` : '', due.length ? `${due.length} due today${overdue ? ` or overdue (${overdue} overdue)` : ''}` : ''].filter(Boolean).join(', ')}.`;
+  const row = (t: Task) => (
+    <div key={t.id} className="row gap-12" style={{ padding: '6px 8px 6px 16px', minHeight: 56 }}>
+      <button className="col grow" style={{ textAlign: 'left', minWidth: 0 }} onClick={() => { ui.openTask(t.id); a.close(); }}>
+        <span className="t-bl ellipsis">{t.title}</span>
+        <span className="meta"><ProjectLabel p={st.projectById(t.projectId)} />{t.dueDate && <><span className="sep">·</span><DueText t={t} settings={st.settings} /></>}</span>
+      </button>
+      <IBtn icon="sun" label="Add to My Day" kind="pc" onClick={() => add([t.id])} />
+    </div>
+  );
   return (
     <div className="plan-line">
       <Icon name="event" />
-      <span className="t-bm grow">{phone ? `${list.length} more ${list.length === 1 ? 'task' : 'tasks'} due${overdue ? ` (${overdue} overdue)` : ' today'}` : `${list.length} ${list.length === 1 ? 'task is' : 'tasks are'} due today${overdue ? ` or overdue (${overdue} overdue)` : ''} but not on My Day.`}</span>
+      <span className="t-bm grow">{text}</span>
       <Btn kind="tonal" onClick={e => a.open(e)}>Plan</Btn>
       {a.isOpen && (
         <Popover anchor={a.el} onClose={a.close} placement="below-end">
           <div className="menu" style={{ width: 440, padding: '8px 0' }}>
-            <div className="row" style={{ padding: '4px 8px 4px 16px' }}><span className="t-ts grow">Add to today</span><Btn kind="text" onClick={() => { add(list.map(t => t.id)); a.close(); }}>Add all</Btn></div>
-            {list.map(t => (
-              <div key={t.id} className="row gap-12" style={{ padding: '6px 8px 6px 16px', minHeight: 56 }}>
-                <button className="col grow" style={{ textAlign: 'left', minWidth: 0 }} onClick={() => { ui.openTask(t.id); a.close(); }}>
-                  <span className="t-bl ellipsis">{t.title}</span>
-                  <span className="meta"><ProjectLabel p={st.projectById(t.projectId)} /><span className="sep">·</span><DueText t={t} settings={st.settings} /></span>
-                </button>
-                <IBtn icon="sun" label="Add to My Day" kind="pc" onClick={() => add([t.id])} />
-              </div>
-            ))}
+            <div className="row" style={{ padding: '4px 8px 4px 16px' }}><span className="t-ts grow">Add to today{where}</span><Btn kind="text" onClick={() => { add(list.map(t => t.id)); a.close(); }}>Add all</Btn></div>
+            {left.length > 0 && <div className="t-lm c-muted plan-sec">LEFT FROM BEFORE</div>}
+            {left.map(row)}
+            {due.length > 0 && <div className="t-lm c-muted plan-sec">DUE{overdue ? ' OR OVERDUE' : ' TODAY'}</div>}
+            {due.map(row)}
           </div>
         </Popover>
       )}
@@ -193,7 +212,7 @@ function PlanLine() {
   );
 }
 
-const filterOn = (f: TaskFilter) => JSON.stringify(f) !== JSON.stringify(EMPTY_FILTER);
+const filterOn = (f: TaskFilter) => filterActive(f);
 /** "Thu 26 Nov" — short enough for one line on a phone */
 const fmtDayShortish = () => new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 

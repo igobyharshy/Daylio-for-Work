@@ -8,7 +8,7 @@ import { blockFromRow, blockToRow, checkinFromRow, checkinToRow, entryFromRow, e
 import type { Checkin, TrackerValues } from './trackers';
 import { buildSample } from './seed';
 import { addDays, elapsed, isoDate, nextOccurrence, outcome, parseDate, pinRepeat, todayISO, uid, workSessions, type Outcome } from './time';
-import { markTicked } from './select';
+import { inMyDay, markTicked } from './select';
 import { useToast } from '../ui/Toast';
 
 export interface StoreState {
@@ -284,7 +284,7 @@ export function StoreProvider({ session, children }: { session: Session; childre
     updateTask(id, {
       sessions: [...prev, { s: now, e: null }],
       runStartedAt: now, firstStartedAt: t.firstStartedAt ?? now, status: 'In progress', pausedAt: null,
-      finishedAt: null, myDayDate: t.myDayDate && t.myDayDate <= today ? t.myDayDate : today,
+      finishedAt: null, myDayDate: inMyDay(t, today) ? t.myDayDate : today, // working on it puts it in today's My Day
     });
     // starting work moves a not-started project to In progress
     const p = s.projects.find(x => x.id === t.projectId);
@@ -489,7 +489,7 @@ export function StoreProvider({ session, children }: { session: Session; childre
     if (!t) return;
     const patch: Partial<Task> = { plannedStart: at ? at.toISOString() : null };
     const today = todayISO();
-    if (at && isoDate(at) === today && !(t.myDayDate && t.myDayDate <= today) && !t.finishedAt) patch.myDayDate = today;
+    if (at && isoDate(at) === today && !inMyDay(t, today) && !t.finishedAt) patch.myDayDate = today;
     updateTask(id, patch);
   }, [updateTask]);
 

@@ -183,7 +183,8 @@ html.native input, html.native textarea, html.native [contenteditable] { -webkit
   .tab { flex: none; height: 44px; }
   .jcal { gap: 3px; }
   .jcal-dow { padding: 0; justify-content: center; font-size: 11px; }
-  .jcal-day, .jcal-day.future { height: 54px; padding: 4px; border-radius: 8px; align-items: center; }
+  .jcal-day, .jcal-day.future { height: 56px; padding: 4px; border-radius: 8px; align-items: stretch; }
+  .jcal-day .jcal-num { width: 22px; height: 22px; }
   .jcal-day .jcal-line, .jcal-day .tag, .jcal-day .vpill { display: none; }
   .jcal-shade { left: 6px; right: 6px; bottom: 6px; height: 4px; }
   .checkin-bar { height: auto; min-height: 48px; flex-wrap: wrap; padding: 6px 6px 6px 14px; }
@@ -560,8 +561,6 @@ body.is-dragging .board { scroll-snap-type: none; }
 
 @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
   .entry-sheet .field.entry-body textarea { min-height: 36vh; }
-  .jcal-day .row { flex-direction: column; align-items: center; gap: 2px; }
-  .jcal-day .row .grow { display: none; }
   .jcal-count { min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; }
 }
 @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {

@@ -13,7 +13,7 @@ import {
   addDays, dueAt, dueLabel, elapsed, fmtClock, fmtMin, fmtMs, fmtTimer, isDone, isOverEstimate, isOverdue, outcome, relDay, remainingMs, timerView,
   todayISO, totalEstimateMin, cap, isoDate, atTime, parseQuickAdd, repeatLabel, firstRepeatDate, nextRepeatDate, weekdayOf, WEEKDAY_SHORT, parseDate, pinRepeat, monthDayLabel,
 } from '../lib/time';
-import { avgOverrunMin, sortBetween, statusGroups } from '../lib/select';
+import { avgOverrunMin, inMyDay as inMyDayRule, sortBetween, statusGroups } from '../lib/select';
 import { Ring } from '../ui/kit';
 import { useDragSort } from './dnd';
 import { noTextPick, pickClick, useSelection } from './selection';
@@ -86,7 +86,7 @@ export function useTaskActions() {
     else st.startTask(t.id);
   };
   const toggleDone = (t: Task) => { if (isDone(t)) st.reopenTask(t.id); else finish(t); };
-  const inMyDay = (t: Task) => !!t.myDayDate && t.myDayDate <= todayISO();
+  const inMyDay = (t: Task) => inMyDayRule(t);
   const toggleMyDay = (t: Task) => {
     const on = inMyDay(t);
     if (on && t.runStartedAt) { toast.show('This timer is running. Pause it first to take the task off My Day.', { icon: 'info' }); return; }
@@ -797,7 +797,7 @@ function BoardCard({ t, showProject, now, drag, onOpen, act }: { t: Task; showPr
 }
 
 // ---------- Shared task filter (My Day and project pages) ----------
-export interface TaskFilter { statuses: string[]; due: 'overdue' | 'today' | 'week' | null; projects: string[]; myDay: boolean }
+export interface TaskFilter { statuses: string[]; due: 'overdue' | 'today' | 'week' | null; projects: string[]; myDay: boolean; areas?: string[] }
 export const EMPTY_FILTER: TaskFilter = { statuses: [], due: null, projects: [], myDay: false };
 /** a page's filter that stays put (refresh, closing the app, other devices) until you clear it */
 export function useSavedFilter(key: string): [TaskFilter, (f: TaskFilter) => void] {
@@ -806,18 +806,19 @@ export function useSavedFilter(key: string): [TaskFilter, (f: TaskFilter) => voi
   const value = useMemo<TaskFilter>(() => {
     if (!raw) return EMPTY_FILTER;
     const v = { ...EMPTY_FILTER, ...raw };
-    return { ...v, projects: v.projects.filter(id => st.projects.some(p => p.id === id && !p.archived)) };
-  }, [raw, st.projects]);
+    return { ...v, projects: v.projects.filter(id => st.projects.some(p => p.id === id && !p.archived)), areas: (v.areas ?? []).filter(id => (st.settings.areas ?? []).some(a => a.id === id)) };
+  }, [raw, st.projects, st.settings.areas]);
   const set = useCallback((f: TaskFilter) => st.updateSettings(s => ({ savedFilters: { ...(s.savedFilters ?? {}), [key]: f } })), [st, key]);
   return [value, set];
 }
-export const filterActive = (f: TaskFilter) => f.statuses.length > 0 || !!f.due || f.projects.length > 0 || f.myDay;
+export const filterActive = (f: TaskFilter) => !!f.areas?.length || f.statuses.length > 0 || !!f.due || f.projects.length > 0 || f.myDay;
 export function applyTaskFilter(tasks: Task[], f: TaskFilter, s: Settings) {
   const today = todayISO(), week = isoDate(addDays(new Date(), 7));
   return tasks.filter(t => {
     if (f.statuses.length && !f.statuses.includes(t.status)) return false;
+    if (f.areas?.length && !(t.projectId && f.areas.includes(s.projectAreas?.[t.projectId] ?? ''))) return false;
     if (f.projects.length && !(t.projectId && f.projects.includes(t.projectId))) return false;
-    if (f.myDay && !(t.myDayDate && t.myDayDate <= today)) return false;
+    if (f.myDay && !inMyDayRule(t, today)) return false;
     if (f.due === 'overdue' && !isOverdue(t, s)) return false;
     if (f.due === 'today' && t.dueDate !== today) return false;
     if (f.due === 'week' && !(t.dueDate && t.dueDate >= today && t.dueDate <= week)) return false;
@@ -840,10 +841,20 @@ export function FilterButton({ value, onChange, showProjects, showMyDay }: { val
             </div>
             <span className="t-lm c-muted">DUE</span>
             <div className="row gap-8">{(['overdue', 'today', 'week'] as const).map(d => <Chip key={d} sel={value.due === d} onClick={() => onChange({ ...value, due: value.due === d ? null : d })}>{d === 'week' ? 'This week' : cap(d)}</Chip>)}</div>
-            {showProjects && <>
-              <span className="t-lm c-muted">PROJECT</span>
+            {showProjects && (st.settings.areas ?? []).length > 0 && <>
+              <span className="t-lm c-muted">AREA</span>
               <div className="row gap-8" style={{ flexWrap: 'wrap' }}>
-                {st.projects.filter(p => !p.archived).map(p => <Chip key={p.id} emoji={p.emoji} sel={value.projects.includes(p.id)} onClick={() => toggle('projects', p.id)}>{p.name}</Chip>)}
+                {(st.settings.areas ?? []).map(a => <Chip key={a.id} emoji={a.emoji} icon={a.emoji ? undefined : 'category'} sel={!!value.areas?.includes(a.id)} onClick={() => {
+                  const on = value.areas?.includes(a.id), areas = on ? (value.areas ?? []).filter(x => x !== a.id) : [...(value.areas ?? []), a.id];
+                  // projects outside the picked areas drop out of the filter
+                  onChange({ ...value, areas, projects: areas.length ? value.projects.filter(id => areas.includes(st.settings.projectAreas?.[id] ?? '')) : value.projects });
+                }}>{a.name}</Chip>)}
+              </div>
+            </>}
+            {showProjects && <>
+              <span className="t-lm c-muted">PROJECT{value.areas?.length ? ' (IN THOSE AREAS)' : ''}</span>
+              <div className="row gap-8" style={{ flexWrap: 'wrap' }}>
+                {st.projects.filter(p => !p.archived && (!value.areas?.length || value.areas.includes(st.settings.projectAreas?.[p.id] ?? ''))).map(p => <Chip key={p.id} emoji={p.emoji} sel={value.projects.includes(p.id)} onClick={() => toggle('projects', p.id)}>{p.name}</Chip>)}
               </div>
             </>}
             {showMyDay && <div className="row gap-12"><span className="t-bm grow">Only tasks in My Day</span><Switch on={value.myDay} onChange={v => onChange({ ...value, myDay: v })} label="Only tasks in My Day" /></div>}
@@ -861,6 +872,7 @@ export function FilterChips({ value, onChange, shown, total }: { value: TaskFilt
     <div className="row gap-8" style={{ flexWrap: 'wrap' }}>
       {value.statuses.map(s => <Chip key={s} sel onRemove={() => onChange({ ...value, statuses: value.statuses.filter(x => x !== s) })}>{s}</Chip>)}
       {value.due && <Chip sel icon="event" onRemove={() => onChange({ ...value, due: null })}>{value.due === 'week' ? 'Due this week' : value.due === 'today' ? 'Due today' : 'Overdue'}</Chip>}
+      {(value.areas ?? []).map(id => { const a = st.settings.areas?.find(x => x.id === id); return a ? <Chip key={id} sel emoji={a.emoji} icon={a.emoji ? undefined : 'category'} onRemove={() => onChange({ ...value, areas: (value.areas ?? []).filter(x => x !== id) })}>{a.name}</Chip> : null; })}
       {value.projects.map(id => { const p = st.projectById(id); return p ? <Chip key={id} sel emoji={p.emoji} onRemove={() => onChange({ ...value, projects: value.projects.filter(x => x !== id) })}>{p.name}</Chip> : null; })}
       {value.myDay && <Chip sel icon="sunFill" onRemove={() => onChange({ ...value, myDay: false })}>In My Day</Chip>}
       {total != null && <span className="t-bs c-muted">{shown} of {total} tasks</span>}

@@ -14,7 +14,10 @@ export const isLive = (t: Task, archived: Set<string>) => t.status !== 'Archived
 export const hideSample = (tasks: Task[]) => tasks.filter(t => !t.isSample && t.finishedAt).length >= 3;
 export const realTasks = (tasks: Task[]) => (hideSample(tasks) ? tasks.filter(t => !t.isSample) : tasks);
 
-export const inMyDay = (t: Task, today = todayISO()) => !!t.myDayDate && t.myDayDate <= today;
+/** in today's My Day: added for today (or a plan spread over several days that covers today). My Day starts clean
+ *  every morning: what's left from earlier days waits in "Plan" (and a running timer always stays). */
+export const inMyDay = (t: Task, today = todayISO()) =>
+  !!t.myDayDate && (t.myDayDate === today || (t.myDayDate < today && !!t.planEnd && t.planEnd >= today));
 
 /** Tasks ticked today whose finish time is an earlier day (it comes from the time log): they stay in
  *  today's Done group on this device instead of vanishing the moment you tick them. */

@@ -57,7 +57,8 @@ const Out = ({ show, left, top, height, children }: { show: boolean; left: numbe
 const snap = (ms: number, step = SNAP) => Math.round(ms / step) * step;
 const overlap = (s: number, e: number, a: number, b: number) => Math.max(0, Math.min(e, b) - Math.max(s, a));
 
-export function TimelineView() {
+/** `only`: a My Day view's test (tasks outside it don't show). Activities always show. */
+export function TimelineView({ only }: { only?: (t: Task) => boolean } = {}) {
   const st = useStore();
   const ui = useUI();
   const toast = useToast();
@@ -68,7 +69,7 @@ export function TimelineView() {
   const now = useNow(30000);
   const d0 = parseDate(day).getTime(), d1 = addDays(parseDate(day), 1).getTime();
   const arch = useMemo(() => archivedIds(st.projects), [st.projects]);
-  const tasks = useMemo(() => realTasks(st.tasks), [st.tasks]);
+  const tasks = useMemo(() => realTasks(st.tasks).filter(t => !only || only(t)), [st.tasks, only]);
 
   // ---------- rows ----------
   const { rows, toPlan } = useMemo(() => {

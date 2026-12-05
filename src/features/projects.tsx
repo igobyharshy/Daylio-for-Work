@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useToast } from '../ui/Toast';
 import { useDragSort } from './dnd';
+import { AreaButton, AreaLabel, AreaPicker, ManageAreasDialog, useAreas } from './areas';
 import { useIsMobile } from '../lib/native';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useStore } from '../lib/store';
 import { useUI } from '../app/ui';
-import type { Cover, Project } from '../lib/types';
+import type { Area, Cover, Project } from '../lib/types';
 import { ProjectCalendar } from './planner';
 import { Icon } from '../ui/Icon';
 import { Btn, Chip, Confirm, Dialog, Field, IBtn, Lin, MenuList, Pill, Popover, Ring, Seg, Switch, Tag, cx, useAnchor, Empty } from '../ui/kit';
@@ -211,8 +212,13 @@ function DeleteProjectDialog({ p, onClose, onDone }: { p: Project; onClose: () =
 function ProjectMenu({ p, anchor, onClose, acts }: { p: Project; anchor: HTMLElement | null; onClose: () => void; acts: ReturnType<typeof useProjectActions> }) {
   const st = useStore();
   const nav = useNavigate();
+  const ar = useAreas();
+  const [area, setArea] = useState(false);
+  if (area) return <AreaPicker p={p} anchor={anchor} onClose={onClose} />;
+  const cur = ar.areaOf(p.id);
   const items = p.isInbox ? [{ t: 'Open', ic: 'open' as const, onClick: () => nav(`/projects/${p.id}`) }, { note: 'Inbox can’t be archived or deleted.' }] : [
     { t: 'Open', ic: 'open' as const, onClick: () => nav(`/projects/${p.id}`) },
+    { t: cur ? `Area: ${cur.name}` : 'Put in an area…', ic: 'category' as const, keepOpen: true, onClick: () => setArea(true) },
     { label: 'Status' },
     ...st.settings.projectStatuses.map(s => ({ t: s.name, dot: toneDot(s.tone), sel: p.status === s.name, onClick: () => acts.setStatus(p, s.name) })),
     { divider: true },
@@ -259,6 +265,19 @@ export function ProjectsPage() {
     return l.sort((a, b) => Number(b.isInbox) - Number(a.isInbox) || Number(a.archived) - Number(b.archived) || by[sort](a, b));
   }, [st.projects, st.tasks, q, sort, showArchived]);
   const sub = `${activeCount} ${activeCount === 1 ? 'project' : 'projects'}${archivedCount ? ` · ${archivedCount} archived` : ''}`;
+  // grouped by area (PARA): Inbox, then each area in your order, then projects with no area
+  const ar = useAreas();
+  const [manage, setManage] = useState(false);
+  const [folded, setFolded] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('ot-area-fold') || '[]'); } catch { return []; } });
+  const toggleFold = (k: string) => { const n = folded.includes(k) ? folded.filter(x => x !== k) : [...folded, k]; setFolded(n); try { localStorage.setItem('ot-area-fold', JSON.stringify(n)); } catch { /* ignore */ } };
+  const groups = useMemo(() => {
+    if (!ar.areas.length) return [{ key: 'all', area: undefined as Area | undefined, list }];
+    const out: { key: string; area?: Area; list: Project[] }[] = [];
+    const inbox = list.filter(p => p.isInbox); if (inbox.length) out.push({ key: 'inbox', list: inbox });
+    for (const a of ar.areas) { const l = list.filter(p => !p.isInbox && ar.map[p.id] === a.id); if (l.length) out.push({ key: a.id, area: a, list: l }); }
+    const none = list.filter(p => !p.isInbox && !ar.areas.some(a => a.id === ar.map[p.id])); if (none.length) out.push({ key: 'none', list: none });
+    return out;
+  }, [list, ar.areas, ar.map]);
   const sortLabel = { manual: 'Manual', name: 'Name', due: 'Due date', progress: 'Progress' }[sort];
   const setSortP = (s: Sort) => { setSort(s); try { localStorage.setItem('ot-project-sort', s); } catch { /* ignore */ } };
   return (
@@ -275,15 +294,28 @@ export function ProjectsPage() {
         <Field sm lead="search" value={q} onChange={setQ} placeholder="Find a project" style={{ width: 280 }} />
         {view !== 'board' && <Chip icon="sort" onClick={e => sa.open(e)} trail="chevDown">Sort: {sortLabel}</Chip>}
         {archivedCount > 0 && <Chip icon="inbox" sel={showArchived} onClick={() => setShowArchived(!showArchived)}>Show archived ({archivedCount})</Chip>}
+        <Chip icon="category" onClick={() => setManage(true)}>{ar.areas.length ? `Areas (${ar.areas.length})` : 'Areas'}</Chip>
       </div>
+      {manage && <ManageAreasDialog onClose={() => setManage(false)} />}
       {sa.isOpen && <Popover anchor={sa.el} onClose={sa.close}><MenuList width={220} onClose={sa.close} items={(['manual', 'name', 'due', 'progress'] as Sort[]).map(s => ({ t: { manual: 'Manual', name: 'Name', due: 'Due date', progress: 'Progress' }[s], sel: sort === s, onClick: () => setSortP(s) }))} /></Popover>}
       {list.length === 0 && <Empty icon="folder" title={q ? `No projects match “${q}”` : 'No projects yet'} action={!q ? <Btn icon="add" onClick={() => ui.setNewProject(true)}>New project</Btn> : undefined} />}
-      {view === 'list' && list.length > 0 && <ProjectTable list={list} acts={acts} />}
-      {view === 'gallery' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>
-          {list.map(p => <ProjectCard key={p.id} p={p} acts={acts} onClick={() => nav(`/projects/${p.id}`)} />)}
-        </div>
-      )}
+      {view !== 'board' && list.length > 0 && groups.map(g => (
+        <section key={g.key} className="area-sec">
+          {groups.length > 1 && (
+            <div className="area-head">
+              <button className="t-ts state row gap-6" onClick={() => toggleFold(g.key)} aria-expanded={!folded.includes(g.key)} style={{ border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', padding: '4px 6px', borderRadius: 8 }}>
+                <Icon name={folded.includes(g.key) ? 'chevRight' : 'chevDown'} size={18} />{g.area ? <AreaLabel a={g.area} /> : g.key === 'inbox' ? 'Inbox' : <AreaLabel muted />}
+              </button>
+              <span className="t-bs c-muted">{g.list.length}</span>
+            </div>
+          )}
+          {!folded.includes(g.key) && (view === 'list'
+            ? <ProjectTable list={g.list} acts={acts} />
+            : <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>
+                {g.list.map(p => <ProjectCard key={p.id} p={p} acts={acts} onClick={() => nav(`/projects/${p.id}`)} />)}
+              </div>)}
+        </section>
+      ))}
       {view === 'board' && <ProjectBoard list={list.filter(p => !p.isInbox)} acts={acts} />}
       {acts.dialogs}
     </>
@@ -475,6 +507,7 @@ export function ProjectPage() {
         </div>
         {!p.isInbox ? (
           <div className="row gap-8" style={{ flexWrap: 'wrap' }}>
+            <AreaButton p={p} />
             <TagsEditor value={p.tags} onChange={tags => st.updateProject(p.id, { tags })} />
             <Pill name={p.status} tone={statusTone(p.status, st.settings.projectStatuses)} menu onClick={e => sa.open(e)} />
             <button className={cx('select-btn outlined state', da.isOpen && 'active')} style={{ height: 32 }} onClick={e => da.open(e)}><Icon name="event" />{datesText(p, true) ?? 'Add dates'}</button>

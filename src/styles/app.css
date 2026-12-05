@@ -399,6 +399,7 @@ button.vpill { padding: 0 10px; }
 body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select: none; }
 
 /* one-line notices (plan your day, sample data, archived) */
+.plan-sec { padding: 10px 16px 4px; letter-spacing: 0.5px; }
 .plan-line { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 6px 4px 12px; border-radius: 10px; background: var(--surface-container); color: var(--on-surface); font: 400 13px/18px var(--font); }
 .plan-line > .icon { color: var(--primary); width: 18px; height: 18px; }
 
@@ -1256,7 +1257,7 @@ body.ij-open { overflow: hidden; }
 .sel-multi { box-shadow: inset 0 0 0 2px var(--primary) !important; background: color-mix(in srgb, var(--primary) 12%, var(--surface-low)) !important; }
 .kcard.sel-multi, .pl-chip.sel-multi { background: color-mix(in srgb, var(--primary) 12%, var(--surface-lowest)) !important; }
 .drag-ghost.many::after { content: attr(data-count); position: absolute; top: -10px; right: -10px; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px; background: var(--primary); color: var(--on-primary); font: 600 12px/24px var(--font); text-align: center; box-shadow: var(--elev-2); }
-.sel-bar { position: fixed; left: 50%; bottom: 88px; transform: translateX(-50%); z-index: 45; display: flex; align-items: center; gap: 2px; padding: 6px 6px 6px 16px; border-radius: 28px; background: var(--surface-highest); box-shadow: var(--elev-3); animation: rise 180ms var(--ease-emph); max-width: calc(100vw - 32px); overflow-x: auto; }
+.sel-bar { position: fixed; left: 50%; bottom: 88px; transform: translateX(-50%); z-index: 45; width: max-content; white-space: nowrap; display: flex; align-items: center; gap: 2px; padding: 6px 6px 6px 16px; border-radius: 28px; background: var(--surface-highest); box-shadow: var(--elev-3); animation: rise 180ms var(--ease-emph); max-width: calc(100vw - 32px); overflow-x: auto; }
 .sel-n { padding-right: 8px; margin-right: 4px; border-right: 1px solid var(--outline-variant); white-space: nowrap; }
 
 /* timeline: the task you're dragging from "To plan", and bars held on a touch screen */
@@ -1266,9 +1267,10 @@ body.ij-open { overflow: hidden; }
 body.tl-holding .tl-bar { cursor: grabbing; }
 
 /* a snoozed Alarm Journaling check-in, counting down; tap Write now when you're free sooner */
-.ij-snzpill { position: fixed; z-index: 46; left: 50%; transform: translateX(-50%); bottom: 24px; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 16px; border-radius: 24px; background: var(--inverse-surface); color: var(--inverse-on-surface); box-shadow: var(--elev-3); animation: rise 180ms var(--ease-emph); }
-.ij-snzpill .tnum { min-width: 40px; }
-.ij-snzpill-go { height: 36px; padding: 0 16px; border-radius: 18px; border: 0; background: var(--inverse-primary); color: var(--primary-container); font: 600 14px/20px var(--font); cursor: pointer; }
+.ij-snzpill { position: fixed; z-index: 46; left: 50%; transform: translateX(-50%); bottom: 24px; width: max-content; max-width: calc(100vw - 32px); white-space: nowrap; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 16px; border-radius: 24px; background: var(--inverse-surface); color: var(--inverse-on-surface); box-shadow: var(--elev-3); animation: rise 180ms var(--ease-emph); }
+.ij-snzpill .tnum { min-width: 44px; font-variant-numeric: tabular-nums; }
+.ij-snzpill > * { flex: none; }
+.ij-snzpill-go { height: 36px; padding: 0 16px; border-radius: 18px; border: 0; background: var(--inverse-primary); color: var(--on-primary-container); font: 600 14px/20px var(--font); cursor: pointer; }
 
 /* journal: the entry box is big by default and can be dragged taller */
 .field.entry-body textarea { min-height: 200px; resize: vertical; }
@@ -1283,3 +1285,27 @@ body.tl-holding .tl-bar { cursor: grabbing; }
 .trk-pills { flex: none; }
 .trk-ask { display: flex; flex-direction: column; gap: 8px; }
 .trk-ask-tags { flex-wrap: wrap; padding-left: 34px; }
+
+/* Areas */
+.emoji-btn { flex: none; width: 56px; height: 56px; border-radius: 16px; border: 1px solid var(--outline-variant); background: var(--surface-lowest); display: grid; place-items: center; font-size: 26px; color: var(--on-surface-variant); cursor: pointer; }
+.area-btn { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px 0 10px; border-radius: 8px; border: 1px solid var(--outline-variant); background: transparent; color: var(--on-surface); cursor: pointer; max-width: 220px; white-space: nowrap; }
+.area-btn.sm { height: 28px; }
+.area-btn.none { color: var(--on-surface-variant); border-style: dashed; }
+.area-list { gap: 2px; margin: 4px 0; }
+.area-row { min-height: 44px; padding: 0 4px 0 8px; border-radius: 10px; }
+.area-row:hover { background: var(--surface-high); }
+.area-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 0; }
+.area-head .t-ts { display: flex; align-items: center; gap: 6px; }
+.area-sec { display: flex; flex-direction: column; gap: 8px; }
+.area-sec + .area-sec { margin-top: 12px; }
+
+/* My Day views: tabs under the header (like Notion's database views) */
+.vtabs { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--outline-variant); margin-top: -4px; }
+.vtabs::-webkit-scrollbar { display: none; }
+.vtab { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 40px; padding: 0 12px; border: 0; background: transparent; color: var(--on-surface-variant); font: 500 14px/20px var(--font); cursor: pointer; position: relative; max-width: 220px; border-radius: 8px 8px 0 0; }
+.vtab.on { color: var(--primary); }
+.vtab.on::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--primary); }
+.vtabs-empty { display: flex; margin: -8px 0 -4px -8px; }
+.view-projects { max-height: 260px; overflow-y: auto; padding-right: 4px; }
+.chip.via-area { opacity: 0.6; cursor: default; }
+.ijs-trk .ijs-req { flex: none; }

@@ -34,9 +34,12 @@ const APK_URL = 'https://github.com/igobyharshy/Daylio-for-Work/releases/latest/
 const PERM_LABEL: Record<string, string> = { notifications: 'Notifications', exactAlarm: 'Alarms & reminders', fullScreen: 'Full-screen alerts', overlay: 'Display over other apps', battery: 'No battery limits' };
 
 const LAST_KEY = 'ot-ij-last';
+/** must this tracker be answered at a check-in? (each one has its own switch; before that, one switch for all) */
+const trackerRequired = (c: IntervalJournal, id: string) => (c.requiredTrackers ? c.requiredTrackers.includes(id) : c.trackersRequired);
 /** snooze lengths: never more than 15 minutes */
 const SNOOZE = [5, 10, 15];
-type Active = { slot: number; style: 'notify' | 'alarm'; strict: boolean; ringing: boolean; preview?: boolean };
+/** preview: nothing is saved. test ("Test it" on a computer): a preview whose snooze still counts down and comes back. */
+type Active = { slot: number; style: 'notify' | 'alarm'; strict: boolean; ringing: boolean; preview?: boolean; test?: boolean };
 
 /** Mounted once in the app shell: keeps the phone's alarms in step with the settings and shows the check-in. */
 export function IntervalJournalHost() {
@@ -130,7 +133,7 @@ export function IntervalJournalHost() {
   // web and computers: when the snooze runs out, ask again (the phone app rings by itself)
   useEffect(() => {
     if (!snoozed) return;
-    const t = window.setTimeout(() => { setSnoozed(null); if (!native) setActive(x => x ?? { ...snoozed.a, ringing: snoozed.a.style === 'alarm' }); }, Math.max(0, snoozed.until - Date.now()));
+    const t = window.setTimeout(() => { setSnoozed(null); if (!native || snoozed.a.test) setActive(x => x ?? { ...snoozed.a, ringing: snoozed.a.style === 'alarm' }); }, Math.max(0, snoozed.until - Date.now()));
     return () => window.clearTimeout(t);
   }, [snoozed, native]);
 
@@ -139,7 +142,7 @@ export function IntervalJournalHost() {
     const h = (e: Event) => {
       const d = (e as CustomEvent).detail ?? {};
       if (native && d.real) { IntervalAlarm.testNow({ style: c.style, strict: c.strict, seconds: 5 }).catch(() => {}); return; }
-      setActive({ slot: Date.now(), style: d.style ?? c.style, strict: false, ringing: (d.style ?? c.style) === 'alarm', preview: true });
+      setActive({ slot: Date.now(), style: d.style ?? c.style, strict: false, ringing: (d.style ?? c.style) === 'alarm', preview: true, test: !!d.style });
     };
     window.addEventListener('ot-ij-try', h);
     return () => window.removeEventListener('ot-ij-try', h);
@@ -149,13 +152,13 @@ export function IntervalJournalHost() {
   // in the app (every device) a small pill counts down too: tap "Write now" when you're free sooner.
   const later = (a: Active, min: number) => {
     setActive(null);
-    if (a.preview) return;
+    if (a.preview && !a.test) return;
     const until = Date.now() + min * 60000;
     setSnoozed({ a, until });
   };
   const writeNow = () => {
     if (!snoozed) return;
-    if (native) IntervalAlarm.cancelSnooze().catch(() => { /* older app: it still rings later */ });
+    if (native && !snoozed.a.test) IntervalAlarm.cancelSnooze().catch(() => { /* older app: it still rings later */ });
     setActive({ ...snoozed.a, ringing: false });
     setSnoozed(null);
   };
@@ -186,7 +189,8 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
   const toast = useToast();
   const native = nativeIJ() && !a.preview;
   const alarm = a.style === 'alarm';
-  const [phase, setPhase] = useState<'ring' | 'form'>(alarm ? 'ring' : 'form');
+  // an alarm starts on the ring screen; "Write now" from a snooze (not ringing) goes straight to writing
+  const [phase, setPhase] = useState<'ring' | 'form'>(alarm && a.ringing ? 'ring' : 'form');
   const [strikes, setStrikes] = useState(0);
   const loud = strikes >= 3;
   const [vals, setVals] = useState<Record<string, string>>({});
@@ -248,7 +252,7 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
   const [snoozing, setSnoozing] = useState(false);
   const snooze = (min: number) => {
     if (native) IntervalAlarm.later({ minutes: min, strict: a.strict }).catch(() => {});
-    toast.show(a.preview ? `Snoozed for ${min} minutes (preview, nothing rings).` : `Snoozed. It rings again in ${min} minutes.`, { icon: 'alarmOn', duration: 3000 });
+    toast.show(a.preview && !a.test ? `Snoozed for ${min} minutes (preview, nothing rings).` : `Snoozed. It comes back in ${min} minutes.`, { icon: 'alarmOn', duration: 3000 });
     onLater(min);
   };
   const snoozeRow = (
@@ -265,7 +269,7 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
     const w = wordCount(vals[f.id] ?? ''), need = f.required ? Math.max(1, f.minWords) : (vals[f.id] ?? '').trim() ? f.minWords : 0;
     if (w < need) missing.push({ id: 'f-' + f.id, msg: w === 0 ? `Write something for “${f.title}”` : `${need - w} more word${need - w > 1 ? 's' : ''} for “${f.title}”` });
   });
-  if (c.trackersRequired) asked.forEach(t => { if (tv[t.id] == null) missing.push({ id: 't-' + t.id, msg: `Answer “${t.question || t.name}”` }); });
+  asked.forEach(t => { if (trackerRequired(c, t.id) && tv[t.id] == null) missing.push({ id: 't-' + t.id, msg: `Answer “${t.question || t.name}”` }); });
   if (c.overRun === 'must') over.forEach(t => { if (wordCount(why[t.id] ?? '') < 3) missing.push({ id: 'o-' + t.id, msg: `Say why “${t.title}” ran over` }); });
   if (c.checkin === 'must' && needCheckin) missing.push({ id: 'checkin', msg: 'Do today’s check-in first' });
   if (c.ladders === 'must' && needLadders) missing.push({ id: 'ladders', msg: 'Log your ladders first' });
@@ -350,7 +354,7 @@ function IntervalCheckin({ a, c, onDone, onLater }: { a: Active; c: IntervalJour
 
         {asked.map(t => (
           <div key={t.id} id={'ij-t-' + t.id} className={cx('ij-q ij-trk', flash === 't-' + t.id && 'flash')}>
-            <span className="ij-qtitle t-tm">{t.question || t.name}{!c.trackersRequired && <span className="t-bs c-muted"> · optional</span>}</span>
+            <span className="ij-qtitle t-tm">{t.question || t.name}{!trackerRequired(c, t.id) && <span className="t-bs c-muted"> · optional</span>}</span>
             <TrackerInput t={t} value={tv[t.id]} onChange={v => { poke(); setT(t.id, v); }} size="lg" />
           </div>
         ))}
@@ -779,7 +783,7 @@ function IJTrackers({ c, set }: { c: IntervalJournal; set: (p: Partial<IntervalJ
   const asked = c.trackers.map(id => st.settings.trackers.find(t => t.id === id)).filter((t): t is Tracker => !!t && !t.archived);
   const others = st.settings.trackers.filter(t => !t.archived && t.askOn !== 'checkin' && !c.trackers.includes(t.id));
   return (
-    <Section title="Trackers" sub="Asked at every check-in, saved on that hour’s entry. Your daily check-in trackers are asked once a day instead (below).">
+    <Section title="Trackers" sub="Asked at every check-in, saved on that hour’s entry. Turn on Required for the ones that must be answered. Your daily check-in trackers are asked once a day instead (below).">
       {asked.length > 0 && <div className="ijs-trks">
         {asked.map(t => (
           <div key={t.id} className="ijs-trk">
@@ -787,14 +791,17 @@ function IJTrackers({ c, set }: { c: IntervalJournal; set: (p: Partial<IntervalJ
             <button className="col grow state" style={{ textAlign: 'left', minWidth: 0 }} onClick={() => setEdit(t)}>
               <span className="t-ts">{t.name}</span><span className="t-bs c-muted ellipsis">{t.question}</span>
             </button>
-            <IBtn sm icon="close" label={`Stop asking ${t.name}`} onClick={() => set({ trackers: c.trackers.filter(x => x !== t.id) })} />
+            <label className="ijs-req t-bm"><Switch on={trackerRequired(c, t.id)} onChange={v => {
+              const cur = c.requiredTrackers ?? (c.trackersRequired ? asked.map(x => x.id) : []);
+              set({ requiredTrackers: v ? [...new Set([...cur, t.id])] : cur.filter(x => x !== t.id) });
+            }} label={`${t.name} required`} />Required</label>
+            <IBtn sm icon="close" label={`Stop asking ${t.name}`} onClick={() => set({ trackers: c.trackers.filter(x => x !== t.id), requiredTrackers: c.requiredTrackers?.filter(x => x !== t.id) })} />
           </div>
         ))}
       </div>}
       <div className="row gap-8" style={{ flexWrap: 'wrap' }}>
         <button className="ijs-addq state" style={{ flex: 1 }} onClick={e => (others.length ? am.open(e) : setAdding(true))}><Icon name="add" />Add a tracker</button>
       </div>
-      {asked.length > 0 && <SwitchRow label="Required" sub="You can’t save the check-in until each one has an answer." on={c.trackersRequired} onChange={v => set({ trackersRequired: v })} />}
       {am.isOpen && <Popover anchor={am.el} onClose={am.close} placement="below-start"><MenuList width={300} onClose={am.close} items={[
         { label: 'Your trackers' },
         ...others.map(t => ({ t: t.name, ic: t.icon, sub: t.question, onClick: () => set({ trackers: [...c.trackers, t.id] }) })),
